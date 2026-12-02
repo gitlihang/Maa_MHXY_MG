@@ -20,7 +20,7 @@ on:
 env:
   MAA_FRAMEWORK_VERSION: "v5.16.1"
   MFAA_VERSION: "v2.16.6"
-  MXU_VERSION: "v2.11.2"
+  MXU_VERSION: "v2.12.0"
 
 permissions:
   contents: write
