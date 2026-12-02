@@ -3,8 +3,158 @@
         {
             "name": "家园整理",
             "entry": "jiayuan_zhengli",
-            "description": "进行，大扫除、恢复活力及宠物喂养（默认第一个宠物）"
+            "option": [
+                "是否开启喂养选择"
+            ],
+            "description": "进行，大扫除、恢复活力及宠物喂养（默认第一个宠物），支持手动选择喂养的宠物"
         }
     ],
-    "option": {}
+    "option": {
+        "是否开启喂养选择": {
+            "description": "是否开启喂养选择，默认第一个宠物",
+            "type": "switch",
+            "default_case": "No",
+            "cases": [
+                {
+                    "name": "No",
+                    "pipeline_override": {
+                        "喂养宠物选择-滑动": {
+                            "enabled": false
+                        }
+                    }
+                },
+                {
+                    "name": "Yes",
+                    "pipeline_override": {},
+                    "option": [
+                        "喂养宠物选择"
+                    ]
+                }
+            ]
+        },
+        "喂养宠物选择": {
+            "type": "select",
+            "description": "请选择喂养宠物选择，排序规则为从左到右，从上到下",
+            "default_case": "一号位",
+            "cases": [
+                {
+                    "name": "一号位",
+                    "pipeline_override": {
+                        "喂养宠物选择-点击": {
+                            "target": [
+                                325,
+                                447,
+                                77,
+                                75
+                            ]
+                        }
+                    }
+                },
+                {
+                    "name": "二号位",
+                    "pipeline_override": {
+                        "喂养宠物选择-点击": {
+                            "target": [
+                                436,
+                                446,
+                                72,
+                                72
+                            ]
+                        }
+                    }
+                },
+                {
+                    "name": "三号位",
+                    "pipeline_override": {
+                        "喂养宠物选择-点击": {
+                            "target": [
+                                549,
+                                444,
+                                67,
+                                77
+                            ]
+                        }
+                    }
+                },
+                {
+                    "name": "四号位",
+                    "pipeline_override": {
+                        "喂养宠物选择-点击": {
+                            "target": [
+                                330,
+                                555,
+                                69,
+                                72
+                            ]
+                        }
+                    }
+                },
+                {
+                    "name": "五号位",
+                    "pipeline_override": {
+                        "喂养宠物选择-点击": {
+                            "target": [
+                                436,
+                                553,
+                                70,
+                                74
+                            ]
+                        }
+                    }
+                },
+                {
+                    "name": "六号位",
+                    "pipeline_override": {
+                        "喂养宠物选择-点击": {
+                            "target": [
+                                546,
+                                553,
+                                70,
+                                74
+                            ]
+                        }
+                    }
+                },
+                {
+                    "name": "七号位",
+                    "pipeline_override": {
+                        "喂养宠物选择-点击": {
+                            "target": [
+                                328,
+                                659,
+                                71,
+                                23
+                            ]
+                        }
+                    }
+                },
+                {
+                    "name": "八号位",
+                    "pipeline_override": {
+                        "喂养宠物选择-点击": {
+                            "target": [
+                                435,
+                                657,
+                                75,
+                                24
+                            ]
+                        }
+                    }
+                },
+                {
+                    "name": "九号位",
+                    "pipeline_override": {
+                        "喂养宠物选择-点击": {
+                            "target": [
+                                543,
+                                658,
+                                77,
+                                21
+                            ]
+                        }
+                    }
+                }
+            ]
+        }
+    }
 }
