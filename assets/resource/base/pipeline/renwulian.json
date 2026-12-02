@@ -419,7 +419,8 @@
         ],
         "post_delay": 500,
         "next": [
-            "经验链-寻物-打开挂机界面成功"
+            "经验链-寻物-打开挂机界面成功",
+            "[JumpBack]挂机-界面-打开失败-点击挂机图片"
         ]
     },
     "经验链-寻物-打开挂机界面成功": {
@@ -649,8 +650,46 @@
         ],
         "post_delay": 500,
         "next": [
-            "经验链-寻物-打开打造界面成功"
+            "经验链-寻物-打开打造界面成功",
+            "[JumpBack]打造界面-按键失败-点击打造图片"
         ]
+    },
+    "打造界面-按键失败-点击打造图片": {
+        "recognition": "Or",
+        "any_of": [
+            {
+                "recognition": "TemplateMatch",
+                "tmplate": [
+                    "dazao/qianghua_rukou1.png"
+                ],
+                "roi": [
+                    531,
+                    634,
+                    439,
+                    77
+                ]
+            },
+            {
+                "recognition": "ocr",
+                "expected": [
+                    "强化"
+                ],
+                "roi": [
+                    668,
+                    678,
+                    63,
+                    32
+                ]
+            }
+        ],
+        "action": "Click",
+        "target": [
+            531,
+            634,
+            439,
+            77
+        ],
+        "post_delay": 1000
     },
     "经验链-寻物-打开打造界面成功": {
         "recognition": "TemplateMatch",

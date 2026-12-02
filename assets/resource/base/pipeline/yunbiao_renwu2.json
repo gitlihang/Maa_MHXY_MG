@@ -25,7 +25,7 @@
             57,
             31
         ],
-        "post_wait_freezes": 100,
+        "post_wait_freezes": 1000,
         "next": [
             "活动-运镖",
             "[JumpBack]活动-界面-打开失败-点击活动图片",
