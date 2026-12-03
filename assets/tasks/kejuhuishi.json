@@ -1,0 +1,95 @@
+{
+    "task": [
+        {
+            "name": "科举会试",
+            "entry": "kejuhuishi",
+            "option": [
+                "会试是否使用Ai进行答题",
+                "会试仅在周六时段执行"
+            ],
+            "description": "./docs/description/kejuhuishi.md"
+        }
+    ],
+    "option": {
+        "会试是否使用Ai进行答题": {
+            "type": "switch",
+            "default_case": "Yes",
+            "cases": [
+                {
+                    "name": "No",
+                    "description": "不调用AI，每题随机点一个选项",
+                    "pipeline_override": {
+                        "活动-科举会试-AI自检": {
+                            "recognition": "DirectHit"
+                        }
+                    }
+                },
+                {
+                    "name": "Yes",
+                    "description": "支持OpenaiAPI规范的模型；下面三项留空就沿用「科举乡试」里填的",
+                    "option": [
+                        "会试AI接口"
+                    ]
+                }
+            ]
+        },
+        "会试AI接口": {
+            "type": "input",
+            "description": "留空则沿用同一个实例「科举乡试」的设置；想给会试单独换模型再填。支持OpenaiAPI规范的模型",
+            "inputs": [
+                {
+                    "name": "apikey",
+                    "pipeline_type": "string",
+                    "password": true,
+                    "description": "API密钥"
+                },
+                {
+                    "name": "url",
+                    "pipeline_type": "string",
+                    "default": "",
+                    "description": "url链接"
+                },
+                {
+                    "name": "model",
+                    "pipeline_type": "string",
+                    "default": "",
+                    "description": "模型"
+                }
+            ],
+            "pipeline_override": {
+                "活动-科举会试-AI自检": {
+                    "custom_recognition_param": {
+                        "apikey": "{apikey}",
+                        "url": "{url}",
+                        "model": "{model}"
+                    }
+                },
+                "活动-科举会试-答题": {
+                    "custom_recognition_param": {
+                        "apikey": "{apikey}",
+                        "url": "{url}",
+                        "model": "{model}"
+                    }
+                }
+            }
+        },
+        "会试仅在周六时段执行": {
+            "type": "switch",
+            "default_case": "Yes",
+            "cases": [
+                {
+                    "name": "No",
+                    "description": "任何时候都去找会试入口",
+                    "pipeline_override": {
+                        "活动-科举会试-时段检查": {
+                            "recognition": "DirectHit"
+                        }
+                    }
+                },
+                {
+                    "name": "Yes"
+                }
+            ]
+        }
+    }
+}

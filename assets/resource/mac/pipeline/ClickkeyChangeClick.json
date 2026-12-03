@@ -591,6 +591,49 @@
             "[JumpBack]关闭整点活动弹窗"
         ]
     },
+    "主界面-科举会试": {
+        "recognition": "Or",
+        "any_of": [
+            {
+                "recognition": "TemplateMatch",
+                "template": [
+                    "zonghe/huodong1.png",
+                    "zonghe/huodong2.png"
+                ],
+                "roi": [
+                    316,
+                    2,
+                    79,
+                    78
+                ],
+                "threshold": [
+                    0.9
+                ]
+            },
+            {
+                "recognition": "OCR",
+                "expected": [
+                    "活动",
+                    "舌动"
+                ],
+                "roi": [
+                    316,
+                    2,
+                    79,
+                    78
+                ]
+            }
+        ],
+        "pre_delay": 500,
+        "action": "Click",
+        "post_delay": 2000,
+        "next": [
+            "活动-科举会试-面板已打开",
+            "[JumpBack]活动-界面-打开失败-点击活动图片",
+            "[JumpBack]战斗平衡弹窗-点击关闭",
+            "[JumpBack]关闭整点活动弹窗"
+        ]
+    },
     "dakai_map": {
         "recognition": "ColorMatch",
         "upper": [
