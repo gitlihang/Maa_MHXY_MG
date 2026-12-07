@@ -4,13 +4,20 @@
 # Android/MaaFwApp/scripts/build_agent_bundle.py：
 #
 #     --requirements requirements.txt --requirements requirementsAndroid.txt \
-#     --exclude opencv-python-headless --exclude scikit-image
+#     --exclude opencv-python-headless --exclude scikit-image \
+#     --exclude pillow --require pillow==11.0.0 \
+#     --extra-index-url https://chaquo.com/pypi-13.1/
 #
-# 所以下面这些「写了也无效」的包不要抄进来：
+# 下面这些「写了也无效」的包不要抄进来：
 #   * maafw / numpy / StrEnum : 由 MaaAgentCoreAndroid 内核自带，脚本会丢弃工程 pin
 #   * MaaAgentBinary          : 桌面端 agent 可执行体，设备上走 MAAFW_BINARY_PATH（DEVICE_DROP）
 #   * opencv-python-headless  : 没有 Android 轮子（只在 tayin「拓印」用），由 CI 的 --exclude 排除
 #   * scikit-image            : 没有 Android 轮子，且会拖 scipy，同样由 --exclude 排除
 #
-# 只有需要锁版本时才在此追加，例如 Chaquopy 索引上的 Pillow 比 PyPI 旧：
-# pillow==11.0.0
+# Pillow 单独说明：默认 Android 索引（chaquopy pypi-upstream）上没有 pillow 的轮子，
+# 只有 Chaquopy 自己的 pypi-13.1 索引，最高版本 11.0.0（cp313 + android_24，minSdk 28 可用）。
+# 它由 CI 的 `--exclude pillow --require pillow==11.0.0 --extra-index-url https://chaquo.com/pypi-13.1/`
+# 接管：--exclude 会先丢掉 requirements.txt 里的裸 pillow，--require 再按固定版本装回来，
+# 这样桌面哪怕把 pillow 锁成别的版本也不会在手机上撞冲突。
+#
+# 除 Pillow 之外若还需要改别的包版本，再往下面追加就行（例如 xxx==1.2.3）。

@@ -56,7 +56,10 @@ python scripts/build_agent_bundle.py \
   --requirements ../../requirements.txt \
   --requirements ../../requirementsAndroid.txt \
   --exclude opencv-python-headless \
-  --exclude scikit-image
+  --exclude scikit-image \
+  --exclude pillow \
+  --require pillow==11.0.0 \
+  --extra-index-url https://chaquo.com/pypi-13.1/
 ```
 
 为什么必须这样拆（`build_agent_bundle.py` 的真实行为）：
@@ -65,7 +68,8 @@ python scripts/build_agent_bundle.py \
 - `MaaAgentBinary` 命中 `DEVICE_DROP`（设备上走 `MAAFW_BINARY_PATH`），同样被丢弃；
 - 环境 marker 是按**构建机**求值的，`xxx ; sys_platform != "android"` 在 CI 上恒真，**不管用**；
 - 不支持嵌套 `-r`，所以不能用「common + 端特有」的分层写法；
-- `opencv-python-headless` / `scikit-image` 没有 Android 轮子（后者还会拖 `scipy`），只能靠 `--exclude` 剔除。
+- `opencv-python-headless` / `scikit-image` 没有 Android 轮子（后者还会拖 `scipy`），只能靠 `--exclude` 剔除；
+- **Pillow 只在 Chaquopy 自己的 `pypi-13.1` 索引上有轮子**（默认的 `pypi-upstream` 里没有，会报 `No matching distribution found for pillow`），最高版本 `11.0.0`（`cp313` + `android_24`，minSdk 28 可用）。所以用 `--exclude pillow` 丢掉桌面的裸 `pillow`，再用 `--require pillow==11.0.0` 固定装回来——这样桌面即使把 Pillow 锁成别的版本也不会在手机上撞冲突。
 
 > 代价：`agent/custom/action/tayin.py` 依赖 cv2/skimage，**手机上「拓印」任务不可用**，
 > 其余功能不受影响（`agent/custom/action/__init__.py` 里已做条件导入降级）。
@@ -75,16 +79,40 @@ python scripts/build_agent_bundle.py \
 ```bash
 cd Android/MaaFwApp
 
+# 内核 tag 必须与 requirements.txt 的 MaaFw 同版本，脚本默认值是 5.13.0，别偷懒不开参数
+pin=$(grep -iE '^MaaFw\s*==' ../../requirements.txt | sed -E 's/.*==\s*//')
+
 # debug：只打 arm64，包体小一半
 python scripts/build_agent_bundle.py --out ../agent-dist --abi arm64-v8a \
+  --core-tag "3.13.15-maafw${pin}" \
   --requirements ../../requirements.txt --requirements ../../requirementsAndroid.txt \
-  --exclude opencv-python-headless --exclude scikit-image
+  --exclude opencv-python-headless --exclude scikit-image \
+  --exclude pillow --require pillow==11.0.0 \
+  --extra-index-url https://chaquo.com/pypi-13.1/
 
 # release：双 ABI（与 release 的 abiFilters 对齐）
 python scripts/build_agent_bundle.py --out ../agent-dist --abi arm64-v8a --abi x86_64 \
+  --core-tag "3.13.15-maafw${pin}" \
   --requirements ../../requirements.txt --requirements ../../requirementsAndroid.txt \
-  --exclude opencv-python-headless --exclude scikit-image
+  --exclude opencv-python-headless --exclude scikit-image \
+  --exclude pillow --require pillow==11.0.0 \
+  --extra-index-url https://chaquo.com/pypi-13.1/
 ```
+
+PowerShell 等价写法（Windows）：
+
+```powershell
+cd d:\codeWork\Maa_MHXY_MG\Android\MaaFwApp
+$pin = (Select-String -Path ..\..\requirements.txt -Pattern '^\s*MaaFw\s*==').Line -replace '.*==\s*','' -replace '\s',''
+python scripts\build_agent_bundle.py --out ..\agent-dist --abi arm64-v8a `
+  --core-tag "3.13.15-maafw$pin" `
+  --requirements ..\..\requirements.txt --requirements ..\..\requirementsAndroid.txt `
+  --exclude opencv-python-headless --exclude scikit-image `
+  --exclude pillow --require pillow==11.0.0 --extra-index-url https://chaquo.com/pypi-13.1/
+```
+
+> 日志里出现 `drop MaaFw==x.y.z  core ships <另一个版本>（project pins …, core wins）` 就说明
+> `--core-tag` 传错了——这样一个 5.13.0 的 Python 绑定配上 5.16.1 的 `.so`，装机后会连不上。
 
 产物结构（就是配方里 `agent.sourceDir` 指向的目录）：
 
@@ -129,6 +157,9 @@ python scripts/setup_maa_framework.py --tag "v${pin}" --abi arm64-v8a   # releas
 
 `.so` 落在 `app/src/main/jniLibs/<abi>/`，同时写 `.maafwversion`（界面「关于」里显示）。
 这一步**不要缓存产物**，否则手动 `--tag` 会被旧的 zip 覆盖。
+
+> ⚠️ 千万别省略 `--tag`：脚本默认取 GitHub 上**最新** release（当前已是 `v6.0.0`），
+> 那样会和 agent 绑定的 5.16.x / 5.13.x 直接错配。tag 只能来自 `requirements.txt` 的 `MaaFw`。
 
 ## 六、写 `local.properties`
 
@@ -240,6 +271,7 @@ CI 里对应四个 secrets：`KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIA
 | 构建报 `the agent runtimes in the profile do not match ...` | `agent-dist` 没打全（ABI 少一份），或 `agent.abi` 写多了；`runtimes[n]` 从 0 数 |
 | 构建报 `unsupported requirements option line` | 依赖清单里出现 `-r` / `--hash` 等选项行，脚本不支持嵌套 |
 | pip 阶段失败 `no Android wheel` | 该包没有 Android 轮子：改 pin、加 `--extra-index-url`，或加 `--exclude` |
+| `No matching distribution found for pillow` | Pillow 只有 Chaquopy `pypi-13.1` 索引有轮子（默认索引里没有）：加 `--exclude pillow --require pillow==11.0.0 --extra-index-url https://chaquo.com/pypi-13.1/` |
 | 任务提示「Agent 启动失败」 | 看 `adb logcat -s MaaFw` 里 `MaaRunner: prepare failed: agent[n]:` 那行；设置里开调试模式可把 logcat 打进日志包 |
 | 换了资源重装还是旧内容 | versionCode 没变（子模块没更新 / 主仓没提交），清应用数据或重新提交；必要时 `git submodule update --remote` |
 | 虚拟屏里画面为空 | 任务里没有 `StartApp`，或前台模式抢占了目标应用 |
