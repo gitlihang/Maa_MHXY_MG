@@ -15,14 +15,18 @@ Android/
 | 依赖 | 要求 | 说明 |
 | --- | --- | --- |
 | JDK | 17+（CI 用 21） | `compileSdk 37 / targetSdk 36 / minSdk 28`，Java target 17 |
-| Android SDK | platform **android-37** | 由 AGP 下载或 `sdkmanager --install "platforms;android-37"` |
+| Android SDK | platform **37.x**（37.0 / 37.1 / 37.2，由 AGP 按 `compileSdk 37` 选） | 由 AGP 自动下载；手工预装用 `sdkmanager --install "platforms;android-37.0"`（不存在裸 `android-37`） |
 | NDK | 建议 `29.0.13113456` | `app` 模块有 `externalNativeBuild`，缺 NDK 直接出包失败 |
 | CMake | **3.22.1** | `app/build.gradle.kts` 里写死了 `version = "3.22.1"` |
 | Python | 3.13 | 只用于两个打包脚本，纯标准库，无需装依赖 |
 
 ```bash
-sdkmanager --install "platforms;android-37" "cmake;3.22.1" "ndk;29.0.13113456"
+sdkmanager --install "cmake;3.22.1" "ndk;29.0.13113456"
 ```
+
+> 平台包不用手工点名：Android 16 起按次要版本细分（`platforms;android-37.0 / 37.1 / 37.2`），
+> 仓库里**没有**裸的 `android-37`；具体要哪一版由 AGP 按 `compileSdk` 自动下载（许可已接受时生效），
+> 想省一次下载可以预装 `platforms;android-37.0`。
 
 ## 二、拉取子模块
 

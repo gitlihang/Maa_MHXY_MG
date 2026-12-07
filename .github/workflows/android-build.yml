@@ -65,7 +65,11 @@ jobs:
         run: |
           set -euo pipefail
           echo "ANDROID_HOME=${ANDROID_HOME:-<unset>}"
-          sdkmanager --install "platforms;android-37" "cmake;3.22.1" "ndk;29.0.13113456"
+          sdkmanager --install "cmake;3.22.1" "ndk;29.0.13113456"
+          # Android 16 起平台包按次要版本细分（android-37.0 / 37.1 / 37.2），仓库里没有裸 "android-37"；
+          # 实际要哪一版由 AGP 按 compileSdk 自己下载，这里只是尽力预装，失败不阻塞构建
+          sdkmanager --install "platforms;android-37.0" \
+            || echo "::warning::预装 platforms;android-37.0 失败，交由 AGP 自动下载"
           # 失败排查时能看到到底装上了哪些，避免反复猜包名
           sdkmanager --list_installed || true
 
