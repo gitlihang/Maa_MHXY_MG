@@ -280,11 +280,26 @@ def _storage_lock(lock_path: str):
                     pass
 
 
+def _storage_dir() -> str:
+    """本地存储数据目录。
+
+    Android（MaaFwApp 打出的 APK）：写到 PI 解包根下的 debug/storage。
+    App 更新只会整体替换包内根级条目（agent/ 等），debug/ 不在包里因此能跨更新保留；
+    写进 agent/ 会在每次更新时被覆盖掉。
+
+    桌面：保持原有的 agent/data，向后兼容已有数据。
+    """
+    agent_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if os.environ.get("MAA_ANDROID") or os.environ.get("MAAFW_BINARY_PATH"):
+        return os.path.join(os.path.dirname(agent_dir), "debug", "storage")
+    return os.path.join(agent_dir, "data")
+
+
 # 本地存储
 class LocalStorage:
     # 存储文件路径
     agent_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    config_dir = os.path.join(agent_dir, "data")
+    config_dir = _storage_dir()
     storage_path = os.path.join(config_dir, "mnma_storage.json")
     lock_path = os.path.join(config_dir, "mnma_storage.lock")
 

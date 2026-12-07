@@ -1,3 +1,6 @@
 [submodule "MaaCommonAssets"]
 	path = MaaCommonAssets
 	url = https://github.com/MaaXYZ/MaaCommonAssets
+[submodule "Android/MaaFwApp"]
+	path = Android/MaaFwApp
+	url = https://github.com/Aliothmoon/MaaFwApp

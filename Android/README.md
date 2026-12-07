@@ -1,0 +1,256 @@
+# Android（MaaFwApp）接入说明
+
+把本仓库的资源打成 APK 的完整操作清单。壳工程是 [`Aliothmoon/MaaFwApp`](https://github.com/Aliothmoon/MaaFwApp)，
+以 Git 子模块固定在 `Android/MaaFwApp`，**不要改它的源码**；升级只需更新子模块提交。
+
+```
+Android/
+├── MaaFwApp/      # 上游壳工程（子模块）
+├── profile.yaml   # 打包配方：装哪些资源、应用包名、agent 怎么拉起
+└── agent-dist/    # 构建产物（gitignore），agent 运行时
+```
+
+## 一、前置环境
+
+| 依赖 | 要求 | 说明 |
+| --- | --- | --- |
+| JDK | 17+（CI 用 21） | `compileSdk 37 / targetSdk 36 / minSdk 28`，Java target 17 |
+| Android SDK | platform **android-37** | 由 AGP 下载或 `sdkmanager --install "platforms;android-37"` |
+| NDK | 建议 `29.0.13113456` | `app` 模块有 `externalNativeBuild`，缺 NDK 直接出包失败 |
+| CMake | **3.22.1** | `app/build.gradle.kts` 里写死了 `version = "3.22.1"` |
+| Python | 3.13 | 只用于两个打包脚本，纯标准库，无需装依赖 |
+
+```bash
+sdkmanager --install "platforms;android-37" "cmake;3.22.1" "ndk;29.0.13113456"
+```
+
+## 二、拉取子模块
+
+```bash
+git submodule update --init --recursive
+```
+
+发版前先同步上游壳工程（否则 APK 的 versionCode 不变，覆盖安装 / 应用内更新会失效）：
+
+```bash
+git submodule update --remote Android/MaaFwApp
+git add Android/MaaFwApp && git commit -m "chore: bump MaaFwApp"
+```
+
+## 三、依赖清单怎么分工
+
+| 文件 | 作用 |
+| --- | --- |
+| `requirements.txt` | **唯一公共源**（桌面运行 + 桌面打包 + Android 叠加的基底） |
+| `requirementsAndroid.txt` | **只放覆盖项**（与桌面不同版本、或 Android 需要特换的包），默认只有注释 |
+
+Android 侧构建时这样调用：
+
+```bash
+python scripts/build_agent_bundle.py \
+  --out ../../Android/agent-dist \
+  --requirements ../../requirements.txt \
+  --requirements ../../requirementsAndroid.txt \
+  --exclude opencv-python-headless \
+  --exclude scikit-image
+```
+
+为什么必须这样拆（`build_agent_bundle.py` 的真实行为）：
+
+- `maafw` / `numpy` / `StrEnum` 由内核 `MaaAgentCoreAndroid` 自带，脚本会丢弃工程里的 pin（只打一行 `core ships X` 日志）；
+- `MaaAgentBinary` 命中 `DEVICE_DROP`（设备上走 `MAAFW_BINARY_PATH`），同样被丢弃；
+- 环境 marker 是按**构建机**求值的，`xxx ; sys_platform != "android"` 在 CI 上恒真，**不管用**；
+- 不支持嵌套 `-r`，所以不能用「common + 端特有」的分层写法；
+- `opencv-python-headless` / `scikit-image` 没有 Android 轮子（后者还会拖 `scipy`），只能靠 `--exclude` 剔除。
+
+> 代价：`agent/custom/action/tayin.py` 依赖 cv2/skimage，**手机上「拓印」任务不可用**，
+> 其余功能不受影响（`agent/custom/action/__init__.py` 里已做条件导入降级）。
+
+## 四、打 agent 运行时（`Android/agent-dist`）
+
+```bash
+cd Android/MaaFwApp
+
+# debug：只打 arm64，包体小一半
+python scripts/build_agent_bundle.py --out ../agent-dist --abi arm64-v8a \
+  --requirements ../../requirements.txt --requirements ../../requirementsAndroid.txt \
+  --exclude opencv-python-headless --exclude scikit-image
+
+# release：双 ABI（与 release 的 abiFilters 对齐）
+python scripts/build_agent_bundle.py --out ../agent-dist --abi arm64-v8a --abi x86_64 \
+  --requirements ../../requirements.txt --requirements ../../requirementsAndroid.txt \
+  --exclude opencv-python-headless --exclude scikit-image
+```
+
+产物结构（就是配方里 `agent.sourceDir` 指向的目录）：
+
+```
+Android/agent-dist/
+└── arm64-v8a/
+    ├── bundle/bin/python3, prefix/, site-packages/
+    └── jniLibs/            # 只有编译型 agent 才会用到
+```
+
+内核版本由 `--core-tag` 决定，默认 `3.13.15-maafw5.13.0`，**必须与铺进 APK 的 MaaFramework
+`.so` 同版本**。
+
+### MaaFw 版本只有一个真源：`requirements.txt`
+
+桌面与手机共用同一份版本控制——`requirements.txt` 里的 `MaaFw==x.y.z`。CI 直接从该行推导
+两个必须成对的 tag，并校验两边 release 都存在后才继续：
+
+| 由 `MaaFw==x.y.z` 推导 | 值 | 用途 |
+| --- | --- | --- |
+| MaaFramework tag | `v<x.y.z>` | `setup_maa_framework.py --tag` → APK 的 `.so` |
+| MaaAgentCoreAndroid tag | `3.13.15-maafw<x.y.z>` | `build_agent_bundle.py --core-tag` → CPython + `maa` 包 |
+
+改版本 = 只改 `requirements.txt` 一行。若某个版本还没出 Android 内核，CI 会在解析步骤直接失败并
+提示 `MaaAgentCoreAndroid 没有 3.13.15-maafw<x.y.z>`（此时手机端只能停在旧版本，桌面可独立升级）。
+
+本地手动打 dist 时按需传：
+
+```bash
+pin=$(grep -iE '^MaaFw\s*==' requirements.txt | sed -E 's/.*==\s*//')
+python scripts/build_agent_bundle.py --out ../agent-dist --abi arm64-v8a \
+  --core-tag "3.13.15-maafw${pin}" ...
+```
+
+## 五、铺 MaaFramework 原生库
+
+```bash
+cd Android/MaaFwApp
+pin=$(grep -iE '^MaaFw\s*==' ../../requirements.txt | sed -E 's/.*==\s*//')
+python scripts/setup_maa_framework.py --tag "v${pin}" --abi arm64-v8a   # release 用 --abi all
+```
+
+`.so` 落在 `app/src/main/jniLibs/<abi>/`，同时写 `.maafwversion`（界面「关于」里显示）。
+这一步**不要缓存产物**，否则手动 `--tag` 会被旧的 zip 覆盖。
+
+## 六、写 `local.properties`
+
+```properties
+# Android/MaaFwApp/local.properties
+sdk.dir=D:/Android/Sdk
+pi.profile=D:/codeWork/Maa_MHXY_MG/Android/profile.yaml
+build.debugAbi=arm64-v8a
+```
+
+- `pi.profile` 也可以改用环境变量 `PI_PROFILE`（CI 就这么做）；
+- 配方里的相对路径相对 `profile.yaml` 自身所在目录，`assets: ..` 就是仓库根；
+- `build.debugAbi` / `build.releaseAbi` 只从 `local.properties` 读，逗号分隔；**不写**就是双 ABI；
+- 裁剪 ABI 时，`setup_maa_framework.py` 的 `--abi`、`build_agent_bundle.py` 的 `--abi`、
+  这里的 `build.*Abi` 三处必须一致，否则 APK 会宣称支持一个没带运行时的架构。
+
+## 七、出包
+
+```bash
+cd Android/MaaFwApp
+./gradlew :app:assembleDebug     # Windows: .\gradlew.bat
+./gradlew :app:assembleRelease
+```
+
+只想同步资源（改完配方或任务后）：
+
+```bash
+./gradlew :app:syncPiAssets :app:verifyPiAssets
+./gradlew :app:syncAgentAssets :app:syncAgentJniLibs
+```
+
+产物在 `app/build/outputs/apk/{debug,release}/`。
+
+## 八、签名
+
+环境变量优先于 `local.properties`：`KEYSTORE_PATH` / `KEYSTORE_PASSWORD` / `KEY_ALIAS` / `KEY_PASSWORD`。
+缺失时**不报错，只是出未签名包**（本地验证够用，不能发布）。
+
+签名材料是一份 `.jks`（Java KeyStore，存私钥 + 自签证书），CI 里没有这个文件，所以拆成四个 secret 传入：
+
+| Secret | 是什么 | 从哪来 |
+| --- | --- | --- |
+| `KEYSTORE_BASE64` | 整个 `.jks` 文件的 base64 文本；CI 解码回 `release.jks`，再把 `KEYSTORE_PATH` 指过去 | Linux/macOS：`base64 -w0 release.jks`；Windows：`[Convert]::ToBase64String([IO.File]::ReadAllBytes('D:\path\release.jks'))`（单行，**不要用 `certutil`**，它会插行头行尾标记与换行） |
+| `KEYSTORE_PASSWORD` | keystore 文件本身的保护密码 | 生成 keystore 时设的 storepass |
+| `KEY_ALIAS` | keystore 里那条私钥的别名 | `keytool -list -v -keystore release.jks` 可查（输出里的「别名」/`Alias name`） |
+| `KEY_PASSWORD` | 该别名对应私钥的密码（常与 storepass 相同） | 生成时的 keypass |
+
+为什么必须签名（未签名 APK 的后果）：
+
+- Android 不允许安装未签名 APK（`INSTALL_PARSE_FAILED_NO_CERTIFICATES`），模拟器/手机会直接拒绝；
+- 同一应用的所有版本**必须用同一签名**，换签名就等于换应用：用户必须先卸载，数据全丢；
+- 应用内更新（Mirror 酱 / APK 自身的更新检查）会核对签名，不一致时拒绝覆盖安装。
+
+没有 keystore 时先生成一份（**备份并长期保存，丢了就无法给已装机用户发更新**）：
+
+```bash
+keytool -genkeypair -v -keystore release.jks -alias maa_mhxy \
+  -keyalg RSA -keysize 2048 -validity 36500 \
+  -storepass <keystore密码> -keypass <私钥密码> \
+  -dname "CN=Maa_MHXY_MG, OU=dev, O=dev, L=CN, ST=CN, C=CN"
+```
+
+CI 里对应四个 secrets：`KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD`，
+以及已有的 `MirrorChyanUploadToken`。**`.jks` 与密码不要提交进仓库**（`.gitignore` 已忽略 `*.jks` / `*.keystore`）。
+
+## 九、CI 行为与出包开关
+
+| 触发 | 行为 | 产物 |
+| --- | --- | --- |
+| push 到 `main`/`master`（改动 `Android/**`、`agent/**`、`resource/**`、`tasks/**`、`interface.json`、`requirements*.txt` 等） | debug 构建 | artifact `android-debug-apk` |
+| pull request | debug 构建 | artifact（不发布） |
+| 打 `v*` 标签 | 签名 release 构建 | `Maa_MHXY_MG-android-universal-<tag>.apk`，附到同名 Release |
+| 手动 `workflow_dispatch` | 自选 `debug` / `release`，可临时指定 `maafw_tag` | 同上 |
+
+**临时不发 Android 版**：仓库 → Settings → Secrets and variables → Actions → **Variables** →
+新建 `ENABLE_ANDROID`，值填 `false`。此时 `android.yml` 的 job 与 Mirror 酱的 Android 上传 job
+都会跳过；删掉该变量或改成 `true` 即恢复。
+
+## 十、应用内更新与 Mirror 酱
+
+桌面包和 APK **共用同一个 Mirror 酱项目**（`interface.json` 的 `mirrorchyan_rid: Maa_MHXY_MG`），
+配方里不写 `update.mirrorchyanRid`，直接沿用该 rid；两者靠 `os` / `arch` 区分资产。
+
+| 包 | rid | 上传 job |
+| --- | --- | --- |
+| 桌面（win/macos/linux × arch） | `Maa_MHXY_MG` | `mirrorchyan_release.yml` 的矩阵 job |
+| Android APK | `Maa_MHXY_MG`（同一 rid） | 同文件的 `mirrorchyan_release_android` job |
+
+`filename` 分别限定为 `Maa_MHXY_MG-<os>-<arch>-*` 与 `Maa_MHXY_MG-android-universal-*`，互不干扰。
+该 action 的 `os` / `arch` 是自由文本（无枚举校验），若控制台对 Android 流要求别的取值，按提示改即可。
+将来若确实要给 APK 单独一条流，再在 `profile.yaml` 里加 `update.mirrorchyanRid` 覆写。
+
+## 十一、装机与运行
+
+1. 安装 APK（Android 9 / API 28 及以上）；
+2. 授予通知权限、加入电池白名单（前台服务保活要用）；
+3. 选 Shizuku 或 root，授权并等服务连上（没连上只能看界面，跑不了任务）；
+4. 首次启动会解包资源；选服务器、核对任务、开始。
+
+本项目已具备后台模式所需的 `StartApp` 任务（`tasks/start_android.json` → `resource/base/pipeline/start_android.json`，
+目标包名 `com.netease.my`）。因为资源按 16:9 制作，配方关掉了前台模式（手机多为 20:9，会被比例检查打断任务）。
+
+## 十二、常见错误对照
+
+| 现象 | 原因 / 处理 |
+| --- | --- |
+| 一点开始就提示 native 加载失败 | 没跑 `setup_maa_framework.py`，或 jniLibs 的 ABI 与 `build.*Abi` 不一致 |
+| 构建报 `agent.sourceDir is set but agent.runtimes is empty` | 配方的 `agent.sourceDir` 与 `agent.runtimes` 必须成对 |
+| 构建报 `the agent runtimes in the profile do not match ...` | `agent-dist` 没打全（ABI 少一份），或 `agent.abi` 写多了；`runtimes[n]` 从 0 数 |
+| 构建报 `unsupported requirements option line` | 依赖清单里出现 `-r` / `--hash` 等选项行，脚本不支持嵌套 |
+| pip 阶段失败 `no Android wheel` | 该包没有 Android 轮子：改 pin、加 `--extra-index-url`，或加 `--exclude` |
+| 任务提示「Agent 启动失败」 | 看 `adb logcat -s MaaFw` 里 `MaaRunner: prepare failed: agent[n]:` 那行；设置里开调试模式可把 logcat 打进日志包 |
+| 换了资源重装还是旧内容 | versionCode 没变（子模块没更新 / 主仓没提交），清应用数据或重新提交；必要时 `git submodule update --remote` |
+| 虚拟屏里画面为空 | 任务里没有 `StartApp`，或前台模式抢占了目标应用 |
+| 「拓印」任务失败 | 手机上没有 cv2 / scikit-image，属预期降级 |
+| 打包体积过大 | 检查 `profile.yaml` 的 `include` 白名单，`MaaCommonAssets`（约 430MB）、`docs`、`debug` 都必须在包外 |
+
+排查命令：
+
+```bash
+adb logcat -s MaaFw
+```
+
+## 十三、数据与升级
+
+- App 更新只整体替换包内根级条目（`interface.json`、`tasks/`、`resource/`、`agent/` 等）；
+- 因此运行期数据**不要写进 `agent/`**：`agent/utils/utils.py` 的 `LocalStorage` 在 Android 上
+  已改写到 `<PI 根>/debug/storage/`（`debug/` 不在包里，跨更新保留）；
+- agent 自己的日志按 MaaFramework 习惯写 `<PI 根>/debug/`，导出日志时会被一并打包（见配方 `logs.include`）。

@@ -1,0 +1,80 @@
+### Maa_MHXY_MG 的 MaaFwApp 打包配方
+###
+### 由 Android/MaaFwApp/local.properties 的 pi.profile（或环境变量 PI_PROFILE）指到本文件，
+### 配方内的相对路径一律相对本文件所在目录（Android/）解析。
+### 字段含义见上游 pi-profile.sample.yaml 与 build-logic 里的 BuildProfile.kt。
+###
+### 本项目已完成目录扁平化：interface.json / resource / tasks / agent 都在仓库根，
+### 所以 assets 指向上一级即可，不需要任何准备脚本。
+
+assets: ..
+
+### 进包白名单（写了就是整体替换上游默认值；exclude 叠加在上面做减法）。
+### 仓库根的 MaaCommonAssets（约 430MB）、docs、debug、deps、install、structure.txt
+### 以及子模块自身绝不能进包，靠这份白名单挡住。
+include:
+  - interface.json
+  - CONTACT
+  - LICENSE
+  - tasks/**
+  - resource/**
+  - agent/**
+
+exclude:
+  # Gradle 只自动剔除 PI 根一级的 __pycache__，agent/ 下嵌套的那些要自己排
+  - "**/__pycache__/**"
+  - "**/*.pyc"
+  # 运行期数据不随包分发（Android 上 LocalStorage 会改写 debug/storage）
+  - agent/data/**
+
+### 应用身份：包名为 com.aliothmoon.maafw.<id>，id 只收小写包段
+app:
+  id: mhxy
+  label: Maa_MHXY_MG
+  # 相对本文件解析，即仓库根的 logo.png（只收 png / webp）
+  icon: ../logo.png
+
+### 后台虚拟屏分辨率：本项目资源按 16:9 制作（非 16:9 会被 aspect_ratio 检查中断任务），
+### 手机原生比例多为 20:9，因此关掉前台模式，只保留后台虚拟屏。第一项为默认档。
+display:
+  foreground: false
+  presets:
+    - label: 720P
+      width: 1280
+      height: 720
+      dpi: 240
+    - label: 1080P
+      width: 1920
+      height: 1080
+      dpi: 280
+
+### agent 运行时：由 scripts/build_agent_bundle.py --out Android/agent-dist 生成
+### （<abi>/bundle/{bin/python3,prefix,site-packages}）。
+### runtimes 的条数必须与 interface.json 的 agent 条数相同（本项目只有 1 个 agent 对象）。
+### 省略 abi 等价 ["*"]：debug 只铺 arm64 时不会因声明了 x86_64 而校验失败。
+agent:
+  sourceDir: agent-dist
+  runtimes:
+    - location: bundle
+      executable: bin/python3
+      name: py-agent
+      # 工作目录是资源解包根，路径必须相对解包根
+      args: [-u, agent/main.py]
+      env:
+        # agent/main.py 用它判断「在 APK 里」：跳过 venv 重建与 pip 安装
+        MAA_ANDROID: "1"
+        PYTHONHOME: "{bundle}/prefix"
+        PYTHONPATH: "{bundle}/site-packages/pure.zip:{bundle}/site-packages"
+        LD_LIBRARY_PATH: "{bundle}/prefix/lib:{bundle}/site-packages/chaquopy/lib:{nativeLibs}"
+        MAAFW_BINARY_PATH: "{nativeLibs}"
+
+### 应用内更新渠道：不写 update 段，直接沿用 interface.json 的 mirrorchyan_rid（Maa_MHXY_MG）。
+### 桌面包与 APK 共用同一个 rid，由各自的 os/arch 区分资产，不需要另建项目。
+### 如将来确实需要给 APK 单独一条流，在这里加：
+###   update:
+###     mirrorchyanRid: <新的 rid>
+
+### agent 写在工作目录下的日志，导出日志时一并打包（相对 PI 根，默认 debug/**/*.log）
+logs:
+  include:
+    - debug/**/*.log

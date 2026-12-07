@@ -28,3 +28,26 @@ jobs:
           upload_token: ${{ secrets.MirrorChyanUploadToken }}
           os: ${{ matrix.os }}
           arch: ${{ matrix.arch }}
+
+  # Android（MaaFwApp 打的 APK）：与桌面共用同一个 mirrorchyan_rid（Maa_MHXY_MG），
+  # 靠 os / arch 区分资产，不需要另建项目。filename 只匹配 APK，不会把桌面包卷进来。
+  # 出包开关与 android.yml 共用仓库变量 ENABLE_ANDROID（false 时整条 Android 流跳过）。
+  mirrorchyan_release_android:
+    if: vars.ENABLE_ANDROID != 'false'
+    runs-on: ubuntu-latest
+    steps:
+      - id: uploading_android
+        uses: MirrorChyan/uploading-action@v1
+        with:
+          filetype: latest-release
+          filename: "Maa_MHXY_MG-android-universal-*"
+          mirrorchyan_rid: Maa_MHXY_MG
+
+          owner: gitlihang
+          repo: Maa_MHXY_MG
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          upload_token: ${{ secrets.MirrorChyanUploadToken }}
+          # os / arch 由 action 原样透传给上传脚本，没有枚举校验；
+          # 若 Mirror 酱控制台的 Android 流要求别的取值，按控制台提示改这里即可
+          os: android
+          arch: universal

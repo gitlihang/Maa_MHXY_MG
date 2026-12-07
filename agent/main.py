@@ -36,6 +36,12 @@ except ImportError:
 VENV_NAME = ".venv"  # 虚拟环境目录的名称
 VENV_DIR = Path(project_root_dir) / VENV_NAME
 
+# 是否运行在 MaaFwApp 打出的 APK 里。
+# 手机上 sys.platform 同样是 "linux"，但既没有 venv 也没有 pip：解释器与依赖都在 APK
+# 自带的 agent bundle 中（由 build_agent_bundle.py 生成）。打包配方会注入 MAA_ANDROID=1，
+# MAAFW_BINARY_PATH 是外壳必定提供的原生库目录，作为兜底判断。
+IS_ANDROID = bool(os.environ.get("MAA_ANDROID")) or bool(os.environ.get("MAAFW_BINARY_PATH"))
+
 
 def _is_running_in_our_venv():
     """检查脚本是否在此脚本管理的特定venv中运行。"""
@@ -49,6 +55,11 @@ def ensure_linux_venv_and_relaunch_if_needed():
     在Linux上，确保venv存在，并且如果尚未在脚本管理的venv中运行，
     则在其中重新启动脚本。
     """
+    if IS_ANDROID:
+        # APK 内没有 venv 与 pip，重新启动只会 sys.exit(1)，直接跳过
+        logger.info("Android 环境，跳过虚拟环境创建与重启")
+        return
+
     if sys.platform.startswith("linux"):
         logger.info(f"检测到Linux系统。当前Python解释器: {sys.executable}")
 
@@ -220,6 +231,11 @@ def install_requirements(req_file="requirements.txt", pip_config=None) -> bool:
 
 
 def check_and_install_dependencies():
+    if IS_ANDROID:
+        # 依赖已随 APK 打进 agent bundle，设备上既不能联网也不能装包
+        logger.info("Android 环境，跳过 pip 依赖安装")
+        return
+
     pip_config = read_pip_config()
     enable_pip_install = pip_config.get("enable_pip_install", True)
 
@@ -283,11 +299,21 @@ def agent():
         from utils import logger
 
         from maa.agent.agent_server import AgentServer
-        from maa.toolkit import Toolkit
+
+        try:
+            # APK 内没有 MaaToolkit 原生库，导入失败不应拖垮整个 agent
+            from maa.toolkit import Toolkit
+        except Exception:
+            Toolkit = None
+            logger.warning("未加载 maa.toolkit（Android 壳没有 MaaToolkit），跳过 Toolkit 初始化")
 
         import custom
 
-        Toolkit.init_option("./")
+        if Toolkit is not None:
+            try:
+                Toolkit.init_option("./")
+            except Exception:
+                logger.warning("Toolkit.init_option 初始化失败，已跳过（不影响识别与动作）")
 
         socket_id = sys.argv[-1]
         # socket_id = "abc"

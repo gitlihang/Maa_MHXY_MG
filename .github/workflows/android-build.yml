@@ -1,0 +1,236 @@
+# Android APK 构建（可复用工作流），由 android.yml 通过 workflow_call 调用
+#
+# 出包开关写在调用方 android.yml 里（仓库变量 ENABLE_ANDROID），本文件不重复判断。
+#
+# MaaFw 版本只有一个真源：仓库根的 requirements.txt（`MaaFw==x.y.z`），桌面与手机共用同一份控制。
+# CI 从这里推导两个必须成对的 tag，并校验两边 release 都真实存在：
+#   MaaFramework tag       v<x.y.z>                -> 铺进 app/src/main/jniLibs 的 .so
+#   MaaAgentCoreAndroid    <python>-maafw<x.y.z>   -> APK 内 Python 绑定（maa 包）+ CPython
+# 例：MaaFw==5.16.1 -> v5.16.1 与 3.13.15-maafw5.16.1
+name: Android APK Build
+
+on:
+  workflow_call:
+    inputs:
+      assemble:
+        description: "debug | release"
+        required: true
+        type: string
+      maafw_tag:
+        description: "临时覆盖 requirements.txt 推导出的 MaaFramework tag（排障用，留空即跟随 requirements.txt）"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: write # 标签构建时把 APK 附到 GitHub Release
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      ASSEMBLE: ${{ inputs.assemble }}
+      PI_PROFILE: ${{ github.workspace }}/Android/profile.yaml
+      AGENT_DIST: ${{ github.workspace }}/Android/agent-dist
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # versionCode 由 git 提交数计算，浅克隆会让版本号每次都不一样
+          fetch-depth: 0
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          java-version: "21"
+          distribution: temurin
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install NDK / CMake / SDK platform
+        # app 模块有 externalNativeBuild（CMake 3.22.1），缺 NDK 无法出包；
+        # NDK 版本不写死 build.ndkVersion，交给 AGP 用它的默认值（与本行安装的版本一致时直接复用）
+        run: |
+          sdkmanager --install "platforms;android-37" "cmake;3.22.1" "ndk;29.0.13113456"
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('Android/MaaFwApp/**/*.gradle.kts', 'Android/MaaFwApp/gradle/wrapper/gradle-wrapper.properties', 'Android/MaaFwApp/gradle/libs.versions.toml') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: Resolve MaaFw version from requirements.txt
+        id: maafw
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OVERRIDE_TAG: ${{ inputs.maafw_tag }}
+        run: |
+          set -euo pipefail
+          pin=$(grep -iE '^[[:space:]]*MaaFw[[:space:]]*==' requirements.txt | head -1 | sed -E 's/.*==[[:space:]]*//; s/[[:space:]].*$//')
+          if [ -z "${pin:-}" ]; then
+            echo "::error::requirements.txt 里找不到 MaaFw==<version>，手机版与桌面版必须同源控制"; exit 1
+          fi
+          tag="${OVERRIDE_TAG:-v${pin}}"
+          core="3.13.15-maafw${tag#v}"
+          echo "requirements.txt 的 MaaFw pin: ${pin} -> MaaFramework ${tag} / agent core ${core}"
+          # 两边都要真实存在：缺 .so 装机起不来，缺内核则 Python 绑定与原生库不同版本
+          gh release view "$tag" --repo MaaXYZ/MaaFramework --json tagName > /dev/null \
+            || { echo "::error::MaaFramework 没有 release ${tag}"; exit 1; }
+          gh release view "$core" --repo Aliothmoon/MaaAgentCoreAndroid --json tagName > /dev/null \
+            || { echo "::error::MaaAgentCoreAndroid 没有 ${core}（该 MaaFw 版本还没出 Android 内核）"; exit 1; }
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "core=$core" >> "$GITHUB_OUTPUT"
+
+      - name: Cache agent core
+        # 只缓存 MaaAgentCoreAndroid 内核；MaaFramework zip 不缓存，否则手动 --tag 会被旧产物覆盖
+        uses: actions/cache@v4
+        with:
+          path: Android/MaaFwApp/.maafw
+          key: maa-agent-core-${{ runner.os }}-${{ steps.maafw.outputs.core }}-${{ hashFiles('Android/MaaFwApp/scripts/build_agent_bundle.py') }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Build agent runtime (Android/agent-dist)
+        # requirements.txt 是公共源，requirementsAndroid.txt 只放覆盖项；
+        # opencv / scikit-image 没有 Android 轮子，靠 --exclude 剔除（missing 时 pip 会直接失败）
+        working-directory: Android/MaaFwApp
+        run: |
+          if [ "$ASSEMBLE" = "release" ]; then ABIS="--abi arm64-v8a --abi x86_64"; else ABIS="--abi arm64-v8a"; fi
+          python scripts/build_agent_bundle.py \
+            --out "$AGENT_DIST" \
+            --requirements "$GITHUB_WORKSPACE/requirements.txt" \
+            --requirements "$GITHUB_WORKSPACE/requirementsAndroid.txt" \
+            --exclude opencv-python-headless \
+            --exclude scikit-image \
+            --core-tag "${{ steps.maafw.outputs.core }}" \
+            $ABIS
+
+      - name: Lay MaaFramework native libs
+        working-directory: Android/MaaFwApp
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "$ASSEMBLE" = "release" ]; then ABI="all"; else ABI="arm64-v8a"; fi
+          python scripts/setup_maa_framework.py --tag "${{ steps.maafw.outputs.tag }}" --abi "$ABI"
+
+      - name: Write local.properties
+        working-directory: Android/MaaFwApp
+        run: |
+          {
+            echo "sdk.dir=$ANDROID_HOME"
+            echo "pi.profile=$PI_PROFILE"
+            # debug 只铺 arm64，收窄 ABI 可以让包体小一半；release 保持双 ABI 通用包
+            if [ "$ASSEMBLE" != "release" ]; then echo "build.debugAbi=arm64-v8a"; fi
+          } > local.properties
+          cat local.properties
+
+      - name: Decode keystore
+        id: keystore
+        if: env.ASSEMBLE == 'release'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+              echo "::error::标签 ${GITHUB_REF_NAME} 缺少 KEYSTORE_BASE64：未签名 APK 装不上，也进不了应用内更新"; exit 1
+            fi
+            echo "::warning::未配置 KEYSTORE_BASE64，本次 release 包不签名（仅供本地装机验证）"
+            echo "path=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          JKS="$GITHUB_WORKSPACE/release.jks"
+          echo "$KEYSTORE_BASE64" | base64 -d > "$JKS"
+          echo "path=$JKS" >> "$GITHUB_OUTPUT"
+
+      - name: Assemble APK
+        working-directory: Android/MaaFwApp
+        env:
+          # 签名材料走环境变量，优先级高于 local.properties（见 signingSetting）
+          KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          chmod +x ./gradlew
+          if [ "$ASSEMBLE" = "release" ]; then
+            ./gradlew --no-daemon clean assembleRelease
+          else
+            ./gradlew --no-daemon clean assembleDebug
+          fi
+
+      - name: Rename APK and verify native libs
+        id: apk
+        working-directory: Android/MaaFwApp
+        run: |
+          TAG="${GITHUB_REF_NAME:-dev}"; TAG="${TAG//\//-}"
+          if [ "$ASSEMBLE" = "release" ]; then
+            DIR=app/build/outputs/apk/release
+            NAME="Maa_MHXY_MG-android-universal-${TAG}.apk"
+            ABIS="arm64-v8a x86_64"
+          else
+            DIR=app/build/outputs/apk/debug
+            NAME="Maa_MHXY_MG-android-debug-${TAG}.apk"
+            ABIS="arm64-v8a"
+          fi
+
+          count=$(ls -1 "$DIR"/*.apk 2>/dev/null | wc -l | tr -d ' ')
+          if [ "$count" -ne 1 ]; then
+            echo "::error::预期 $DIR 下恰好一个 APK，实际 $count 个"; exit 1
+          fi
+          mv "$DIR"/*.apk "$DIR/$NAME"
+          APK="$DIR/$NAME"
+
+          # 少铺一个 .so 打包不报错、装机才起不来，所以在这里按声明 ABI 逐个核对
+          entries=$(unzip -Z1 "$APK")
+          for abi in $ABIS; do
+            for lib in libMaaFramework.so libMaaUtils.so libMaaAndroidNativeControlUnit.so libMaaAgentServer.so; do
+              if ! grep -Fxq "lib/$abi/$lib" <<< "$entries"; then
+                echo "::error::$NAME 缺少 lib/$abi/$lib"; exit 1
+              fi
+            done
+          done
+          echo "[OK] $NAME  native 自检通过"
+
+          echo "apk=$APK" >> "$GITHUB_OUTPUT"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-${{ env.ASSEMBLE }}-apk
+          path: Android/MaaFwApp/app/build/outputs/apk/${{ env.ASSEMBLE }}/*.apk
+          if-no-files-found: error
+
+      - name: Upload R8 mapping
+        if: env.ASSEMBLE == 'release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-release-mapping
+          path: Android/MaaFwApp/app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: warn
+
+      - name: Attach APK to GitHub Release
+        # Release 由 release 流程创建，可能还没到；没有就先只留 artifact，不判失败
+        if: env.ASSEMBLE == 'release' && startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "::warning::Release $GITHUB_REF_NAME 尚未创建，APK 仅作为 artifact 提供"
+            exit 0
+          fi
+          gh release upload "$GITHUB_REF_NAME" "${{ steps.apk.outputs.apk }}" --clobber

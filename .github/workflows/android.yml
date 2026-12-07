@@ -1,0 +1,76 @@
+# Android 出包调度器：只负责触发条件与参数，真正的构建在 android-build.yml
+#
+# 出包开关（仓库变量，改它不用改代码）：
+#   Settings → Secrets and variables → Actions → Variables → New repository variable
+#     Name : ENABLE_ANDROID
+#     Value: false  -> 本次不发 Android 版（不出 APK、不传 Mirror 酱）
+#            未设置或 true -> 正常构建并发布
+#
+# 触发语义：
+#   - 推送到 main/master（且改了资源 / agent / Android 相关文件）→ debug APK
+#   - 打 v* 标签 → 签名 release APK（GitHub Actions 的 paths 过滤不作用于标签推送）
+#   - 手动触发 → 自选 debug / release
+name: Build Android APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - "v*"
+    paths:
+      - "Android/**"
+      - "agent/**"
+      - "resource/**"
+      - "tasks/**"
+      - "interface.json"
+      - "logo.png"
+      - "CONTACT"
+      - "LICENSE"
+      - "requirements.txt"
+      - "requirementsAndroid.txt"
+      - ".github/workflows/android.yml"
+      - ".github/workflows/android-build.yml"
+  pull_request:
+    paths:
+      - "Android/**"
+      - "agent/**"
+      - "resource/**"
+      - "tasks/**"
+      - "interface.json"
+      - "logo.png"
+      - "CONTACT"
+      - "LICENSE"
+      - "requirements.txt"
+      - "requirementsAndroid.txt"
+      - ".github/workflows/android.yml"
+      - ".github/workflows/android-build.yml"
+  workflow_dispatch:
+    inputs:
+      assemble:
+        description: "debug 或 release（release 需要 KEYSTORE_BASE64 等签名 secrets，缺失时为未签名包）"
+        type: choice
+        options:
+          - debug
+          - release
+        default: debug
+      maafw_tag:
+        description: "临时覆盖 MaaFramework tag（排障用）；留空则跟随 requirements.txt 的 MaaFw 版本"
+        required: false
+        default: ""
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-android:
+    # 关掉 Android 出包时整个 job 跳过，不会消耗构建时长
+    if: vars.ENABLE_ANDROID != 'false'
+    uses: ./.github/workflows/android-build.yml
+    with:
+      # 标签推送一律 release；手动触发取输入；其余（推送 / PR）为 debug
+      assemble: ${{ startsWith(github.ref, 'refs/tags/') && 'release' || (github.event_name == 'workflow_dispatch' && github.event.inputs.assemble || 'debug') }}
+      maafw_tag: ${{ github.event.inputs.maafw_tag }}
+    secrets: inherit
