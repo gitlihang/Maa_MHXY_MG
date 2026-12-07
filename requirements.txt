@@ -1,9 +1,9 @@
 loguru
-MaaAgentBinary
+# MaaAgentBinary
 MaaFw==5.16.1
-numpy
+# numpy
 pillow
-StrEnum
+# StrEnum
 requests
 opencv-python-headless==4.10.0.84
 scikit-image
