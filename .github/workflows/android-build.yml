@@ -239,13 +239,36 @@ jobs:
           if-no-files-found: warn
 
       - name: Attach APK to GitHub Release
-        # Release 由 release 流程创建，可能还没到；没有就先只留 artifact，不判失败
+        # Release 由 install.yml 的 release job 在桌面产物全部就绪后才创建，与本工作流是并行跑的。
+        # 先前的实现「release 不存在就只留 artifact」会导致 Release 里没有 APK，
+        # 进而让 Mirror 酱上传与 APK 的应用内更新都拿不到包 —— 这里改成等待 + 兜底创建。
         if: env.ASSEMBLE == 'release' && startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            echo "::warning::Release $GITHUB_REF_NAME 尚未创建，APK 仅作为 artifact 提供"
-            exit 0
+          set -uo pipefail
+          TAG="$GITHUB_REF_NAME"
+          exists() { gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; }
+
+          for i in $(seq 1 30); do
+            if exists; then
+              echo "Release $TAG 已出现（等待约 $((i * 60))s）"
+              break
+            fi
+            echo "等待 Release $TAG 创建…（第 $i/30 次，每 60s 一次）"
+            sleep 60
+          done
+
+          if ! exists; then
+            echo "::warning::30 分钟内未等到 Release $TAG，先创建占位 Release 再挂 APK"
+            case "$TAG" in
+              *-*) PRE="--prerelease" ;;
+              *)   PRE="" ;;
+            esac
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --title "$TAG" --notes "Android APK（桌面产物由发布流程补充）" $PRE \
+              || echo "::warning::创建占位 Release 失败（可能刚被桌面发布流程创建），继续尝试上传"
           fi
-          gh release upload "$GITHUB_REF_NAME" "${{ steps.apk.outputs.apk }}" --clobber
+
+          gh release upload "$TAG" "${{ steps.apk.outputs.apk }}" --repo "$GITHUB_REPOSITORY" --clobber
+          echo "[OK] 已上传 ${{ steps.apk.outputs.name }} 到 Release $TAG"

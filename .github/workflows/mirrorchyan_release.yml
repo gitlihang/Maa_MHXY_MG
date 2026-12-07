@@ -36,7 +36,27 @@ jobs:
     if: vars.ENABLE_ANDROID != 'false'
     runs-on: ubuntu-latest
     steps:
+      # 最新 Release 里没有 APK 时（例如该版本是关着 ENABLE_ANDROID 打的 tag，
+      # 或 Android 构建还没把 APK 挂上去）直接跳过：uploading-action 找不到资产会失败，
+      # 还会自动开一条 issue，噪音很大。
+      - name: Check whether latest release contains the APK
+        id: apk
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -uo pipefail
+          tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)
+          assets=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name')
+          if grep -q '^Maa_MHXY_MG-android-universal-' <<< "$assets"; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+            echo "[OK] $tag 里有 Android APK，开始上传 Mirror 酱"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::$tag 里没有 Maa_MHXY_MG-android-universal-* 资产，跳过 Mirror 酱的 Android 上传"
+          fi
+
       - id: uploading_android
+        if: steps.apk.outputs.found == 'true'
         uses: MirrorChyan/uploading-action@v1
         with:
           filetype: latest-release

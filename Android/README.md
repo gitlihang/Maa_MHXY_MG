@@ -234,6 +234,11 @@ CI 里对应四个 secrets：`KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIA
 | 打 `v*` 标签 | 签名 release 构建 | `Maa_MHXY_MG-android-universal-<tag>.apk`，附到同名 Release |
 | 手动 `workflow_dispatch` | 自选 `debug` / `release`，可临时指定 `maafw_tag` | 同上 |
 
+> 标签发布时 Release 由 `install.yml` 在所有桌面产物就绪后才创建，而 Android 构建是并行跑的。
+> 所以 APK 上传那一步会**轮询等待 Release 出现（最多 30 分钟）**，等不到就先建一个占位 Release 再挂包；
+> 反过来，`mirrorchyan_release` 的 Android 上传 job 也会先检查「最新 Release 里有没有 APK」，
+> 没有就跳过并打 warning（不再失败、也不会自动开 issue）。
+
 **临时不发 Android 版**：仓库 → Settings → Secrets and variables → Actions → **Variables** →
 新建 `ENABLE_ANDROID`，值填 `false`。此时 `android.yml` 的 job 与 Mirror 酱的 Android 上传 job
 都会跳过；删掉该变量或改成 `true` 即恢复。
