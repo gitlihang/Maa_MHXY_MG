@@ -220,7 +220,9 @@ jobs:
           done
           echo "[OK] $NAME  native 自检通过"
 
-          echo "apk=$APK" >> "$GITHUB_OUTPUT"
+          # 必须输出绝对路径：后面「挂 Release」那步没有 working-directory，在仓库根执行，
+          # 用相对路径会被 gh 当成 workspace 下的 glob，报 `no matches found for app/build/...`
+          echo "apk=$(pwd)/$APK" >> "$GITHUB_OUTPUT"
           echo "name=$NAME" >> "$GITHUB_OUTPUT"
 
       - name: Upload APK
@@ -270,5 +272,9 @@ jobs:
               || echo "::warning::创建占位 Release 失败（可能刚被桌面发布流程创建），继续尝试上传"
           fi
 
-          gh release upload "$TAG" "${{ steps.apk.outputs.apk }}" --repo "$GITHUB_REPOSITORY" --clobber
-          echo "[OK] 已上传 ${{ steps.apk.outputs.name }} 到 Release $TAG"
+          APK="${{ steps.apk.outputs.apk }}"
+          if [ ! -f "$APK" ]; then
+            echo "::error::找不到 APK：$APK（工作目录 $(pwd)）"; exit 1
+          fi
+          gh release upload "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" --clobber
+          echo "[OK] 已上传 $(basename "$APK") 到 Release $TAG"
