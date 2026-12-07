@@ -32,7 +32,7 @@ class coordinate(CustomRecognition):
         "max_gap": 5.0        # 相邻两次坐标记录允许的最大间隔秒数，默认 5.0
     }
 
-    完整节点示例（见 assets/resource/base/pipeline/my_task.json 的 "坐标" 节点）：
+    完整节点示例（见 resource/base/pipeline/my_task.json 的 "坐标" 节点）：
     "坐标": {
         "recognition": "Custom",
         "custom_recognition": "coordinate",

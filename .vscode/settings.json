@@ -2,21 +2,21 @@
     "json.schemas": [
         {
             "fileMatch": [
-                "/assets/resource/**/*.json",
+                "/resource/**/*.json",
                 "/install/resource/**/*.json"
             ],
             "url": "/deps/tools/pipeline.schema.json"
         },
         {
             "fileMatch": [
-                "/assets/interface.json",
+                "/interface.json",
                 "/install/interface.json"
             ],
             "url": "/deps/tools/interface.schema.json"
         },
         {
             "fileMatch": [
-                "/assets/resource/tasks/**/*.json",
+                "/tasks/**/*.json",
                 "/install/resource/tasks/**/*.json"
             ],
             "url": "/deps/tools/interface_import.schema.json"

@@ -3,8 +3,6 @@ from maa.custom_action import CustomAction
 from maa.context import Context
 import json
 
-# from assets.agent.utils.logger import logger
-# from assets.agent.utils.utils import LocalStorage
 from utils import logger
 from utils import LocalStorage
 

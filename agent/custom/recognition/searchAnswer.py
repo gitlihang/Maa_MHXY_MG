@@ -5,8 +5,8 @@ import os
 import difflib
 
 #测试环境路径
-# file_path = r"assets\agent\custom\recognition\tiku.txt"
-# log_file_path = r"assets\agent\custom\recognition\search_log.txt"
+# file_path = r"agent\custom\recognition\tiku.txt"
+# log_file_path = r"agent\custom\recognition\search_log.txt"
 # file_path = os.path.abspath(file_path)
 # log_file_path = os.path.abspath(log_file_path)
 # #生产环境路径
