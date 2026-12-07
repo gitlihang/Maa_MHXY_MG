@@ -218,6 +218,8 @@
                 ]
             }
         ],
+        "pre_delay": 500,
+        "pre_wait_freezes": 500,
         "action": "Click",
         "target": [
             442,
@@ -553,6 +555,8 @@
                 ]
             }
         ],
+        "pre_delay": 500,
+        "pre_wait_freezes": 500,
         "action": "Click",
         "target": [
             442,
@@ -691,6 +695,8 @@
                 ]
             }
         ],
+        "pre_delay": 500,
+        "pre_wait_freezes": 500,
         "action": "Click",
         "target": [
             442,
