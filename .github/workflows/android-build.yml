@@ -53,13 +53,21 @@ jobs:
           distribution: temurin
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        # v4 的 packages 默认是 platform-tools；v3 默认装已从 SDK 移除的 legacy "tools"，
+        # 会在 sdkmanager 阶段直接失败（Failed to find package 'tools'），所以这里固定用 v4
+        uses: android-actions/setup-android@v4
+        with:
+          packages: "platform-tools"
 
       - name: Install NDK / CMake / SDK platform
         # app 模块有 externalNativeBuild（CMake 3.22.1），缺 NDK 无法出包；
         # NDK 版本不写死 build.ndkVersion，交给 AGP 用它的默认值（与本行安装的版本一致时直接复用）
         run: |
+          set -euo pipefail
+          echo "ANDROID_HOME=${ANDROID_HOME:-<unset>}"
           sdkmanager --install "platforms;android-37" "cmake;3.22.1" "ndk;29.0.13113456"
+          # 失败排查时能看到到底装上了哪些，避免反复猜包名
+          sdkmanager --list_installed || true
 
       - name: Cache Gradle
         uses: actions/cache@v4
