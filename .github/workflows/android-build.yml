@@ -117,11 +117,12 @@ jobs:
           python-version: "3.13"
 
       - name: Build agent runtime (Android/agent-dist)
+        # CI 只出 arm64-v8a（真机）：Release 与 Mirror 酱都只展示这一个架构。
+        # 需要 x86 模拟器包或双 ABI 通用包时用本地脚本 Android/build-local.ps1 -Target emulator|universal。
         # requirements.txt 是公共源，requirementsAndroid.txt 只放覆盖项；
         # opencv / scikit-image 没有 Android 轮子，靠 --exclude 剔除（missing 时 pip 会直接失败）
         working-directory: Android/MaaFwApp
         run: |
-          if [ "$ASSEMBLE" = "release" ]; then ABIS="--abi arm64-v8a --abi x86_64"; else ABIS="--abi arm64-v8a"; fi
           python scripts/build_agent_bundle.py \
             --out "$AGENT_DIST" \
             --requirements "$GITHUB_WORKSPACE/requirements.txt" \
@@ -132,15 +133,14 @@ jobs:
             --require pillow==11.0.0 \
             --extra-index-url https://chaquo.com/pypi-13.1/ \
             --core-tag "${{ steps.maafw.outputs.core }}" \
-            $ABIS
+            --abi arm64-v8a
 
       - name: Lay MaaFramework native libs
         working-directory: Android/MaaFwApp
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if [ "$ASSEMBLE" = "release" ]; then ABI="all"; else ABI="arm64-v8a"; fi
-          python scripts/setup_maa_framework.py --tag "${{ steps.maafw.outputs.tag }}" --abi "$ABI"
+          python scripts/setup_maa_framework.py --tag "${{ steps.maafw.outputs.tag }}" --abi arm64-v8a
 
       - name: Write local.properties
         working-directory: Android/MaaFwApp
@@ -148,8 +148,12 @@ jobs:
           {
             echo "sdk.dir=$ANDROID_HOME"
             echo "pi.profile=$PI_PROFILE"
-            # debug 只铺 arm64，收窄 ABI 可以让包体小一半；release 保持双 ABI 通用包
-            if [ "$ASSEMBLE" != "release" ]; then echo "build.debugAbi=arm64-v8a"; fi
+            # 两种构建类型都收窄到 arm64-v8a：debug 用 debugAbi，release 用 releaseAbi
+            if [ "$ASSEMBLE" = "release" ]; then
+              echo "build.releaseAbi=arm64-v8a"
+            else
+              echo "build.debugAbi=arm64-v8a"
+            fi
           } > local.properties
           cat local.properties
 
@@ -192,15 +196,15 @@ jobs:
         working-directory: Android/MaaFwApp
         run: |
           TAG="${GITHUB_REF_NAME:-dev}"; TAG="${TAG//\//-}"
+          # CI 只出 arm64-v8a：包名直接带架构，避免再出现「叫 universal 其实单架构」的误导
           if [ "$ASSEMBLE" = "release" ]; then
             DIR=app/build/outputs/apk/release
-            NAME="Maa_MHXY_MG-android-universal-${TAG}.apk"
-            ABIS="arm64-v8a x86_64"
+            NAME="Maa_MHXY_MG-android-arm64-v8a-${TAG}.apk"
           else
             DIR=app/build/outputs/apk/debug
             NAME="Maa_MHXY_MG-android-debug-${TAG}.apk"
-            ABIS="arm64-v8a"
           fi
+          ABIS="arm64-v8a"
 
           count=$(ls -1 "$DIR"/*.apk 2>/dev/null | wc -l | tr -d ' ')
           if [ "$count" -ne 1 ]; then
@@ -218,7 +222,13 @@ jobs:
               fi
             done
           done
-          echo "[OK] $NAME  native 自检通过"
+          # 反向校验：确认没有别的架构混进来（例如 jniLibs 里残留了 x86_64）
+          for other in x86_64 armeabi-v7a x86; do
+            if grep -q "^lib/$other/" <<< "$entries"; then
+              echo "::error::$NAME 里混入了 lib/$other/，CI 应只出 arm64-v8a"; exit 1
+            fi
+          done
+          echo "[OK] $NAME  native 自检通过（仅 arm64-v8a）"
 
           # 必须输出绝对路径：后面「挂 Release」那步没有 working-directory，在仓库根执行，
           # 用相对路径会被 gh 当成 workspace 下的 glob，报 `no matches found for app/build/...`

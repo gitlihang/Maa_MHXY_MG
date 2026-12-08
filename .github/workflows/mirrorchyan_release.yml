@@ -36,23 +36,34 @@ jobs:
     if: vars.ENABLE_ANDROID != 'false'
     runs-on: ubuntu-latest
     steps:
-      # 最新 Release 里没有 APK 时（例如该版本是关着 ENABLE_ANDROID 打的 tag，
-      # 或 Android 构建还没把 APK 挂上去）直接跳过：uploading-action 找不到资产会失败，
-      # 还会自动开一条 issue，噪音很大。
-      - name: Check whether latest release contains the APK
+      # Release 由 install.yml 在桌面包就绪后创建，紧接着就会 dispatch 本工作流，
+      # 而 Android 构建把 APK 挂上 Release 往往要晚几十秒 —— 所以这里轮询等待（最多 10 分钟），
+      # 等到了才上传；始终没有（例如打 tag 时 ENABLE_ANDROID=false）就跳过并打 warning，
+      # 不要失败、也不要让 uploading-action 自动开 issue。
+      - name: Wait for the APK to appear on the latest release
         id: apk
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -uo pipefail
           tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)
-          assets=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name')
-          if grep -q '^Maa_MHXY_MG-android-universal-' <<< "$assets"; then
-            echo "found=true" >> "$GITHUB_OUTPUT"
-            echo "[OK] $tag 里有 Android APK，开始上传 Mirror 酱"
-          else
-            echo "found=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::$tag 里没有 Maa_MHXY_MG-android-universal-* 资产，跳过 Mirror 酱的 Android 上传"
+          echo "最新 Release: $tag"
+
+          found=false
+          for i in $(seq 1 30); do
+            assets=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name')
+            if grep -q '^Maa_MHXY_MG-android-arm64-v8a-' <<< "$assets"; then
+              found=true
+              echo "[OK] 第 $i 次检查命中 Android APK"
+              break
+            fi
+            echo "APK 还没挂上（第 $i/30 次，20s 后重试）…"
+            sleep 20
+          done
+
+          echo "found=$found" >> "$GITHUB_OUTPUT"
+          if [ "$found" != "true" ]; then
+            echo "::warning::$tag 里始终没有 Maa_MHXY_MG-android-arm64-v8a-* 资产，跳过 Mirror 酱的 Android 上传"
           fi
 
       - id: uploading_android
@@ -60,14 +71,16 @@ jobs:
         uses: MirrorChyan/uploading-action@v1
         with:
           filetype: latest-release
-          filename: "Maa_MHXY_MG-android-universal-*"
+          filename: "Maa_MHXY_MG-android-arm64-v8a-*"
           mirrorchyan_rid: Maa_MHXY_MG
 
           owner: gitlihang
           repo: Maa_MHXY_MG
           github_token: ${{ secrets.GITHUB_TOKEN }}
           upload_token: ${{ secrets.MirrorChyanUploadToken }}
-          # os / arch 由 action 原样透传给上传脚本，没有枚举校验；
-          # 若 Mirror 酱控制台的 Android 流要求别的取值，按控制台提示改这里即可
+          # os 必须写 android：APK 里的 MirrorChyanUpdateClient 查询时固定发 os=android。
+          # arch 必须写 arm64：CI 只出 arm64-v8a 单架构包，BuildConfig.MAFW_PACKAGE_ABI 会被判成
+          # AndroidAbi.ARM64（mirrorArch = "arm64"），应用端查询就带 arch=arm64；
+          # 这里写别的值（或不写）都会导致查不到这份资产。
           os: android
-          arch: universal
+          arch: arm64
