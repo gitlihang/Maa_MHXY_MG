@@ -8,6 +8,8 @@ Android/
 ├── MaaFwApp/          # 上游壳工程（子模块）
 ├── profile.yaml       # 打包配方：装哪些资源、应用包名、agent 怎么拉起
 ├── build-local.ps1    # 本机一键出包脚本（-Target phone|emulator|universal）
+├── build-local.cmd    # 上者的 .cmd 包装，内部带 -ExecutionPolicy Bypass
+├── dist/              # 本地打包成品归档（gitignore），真机/模拟器包可共存
 ├── 本地打包指南.md     # 本机出包的分架构操作手册（真机 / 模拟器两种后缀）
 └── agent-dist/        # 构建产物（gitignore），agent 运行时
 ```
@@ -236,13 +238,16 @@ CI 里对应四个 secrets：`KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIA
 | --- | --- | --- |
 | push 到 `main`/`master`（改动 `Android/**`、`agent/**`、`resource/**`、`tasks/**`、`interface.json`、`requirements*.txt` 等） | debug 构建 | artifact `android-debug-apk` |
 | pull request | debug 构建 | artifact（不发布） |
-| 打 `v*` 标签 | 签名 release 构建 | `Maa_MHXY_MG-android-universal-<tag>.apk`，附到同名 Release |
+| 打 `v*` 标签 | 签名 release 构建（**仅 arm64-v8a**） | `Maa_MHXY_MG-android-arm64-v8a-<tag>.apk`，附到同名 Release |
 | 手动 `workflow_dispatch` | 自选 `debug` / `release`，可临时指定 `maafw_tag` | 同上 |
 
 > 标签发布时 Release 由 `install.yml` 在所有桌面产物就绪后才创建，而 Android 构建是并行跑的。
 > 所以 APK 上传那一步会**轮询等待 Release 出现（最多 30 分钟）**，等不到就先建一个占位 Release 再挂包；
-> 反过来，`mirrorchyan_release` 的 Android 上传 job 也会先检查「最新 Release 里有没有 APK」，
-> 没有就跳过并打 warning（不再失败、也不会自动开 issue）。
+> 反过来，`mirrorchyan_release` 的 Android 上传 job 会**轮询等待 APK 挂上 Release（最多 10 分钟）**，
+> 始终没有才跳过并打 warning（不再失败、也不会自动开 issue）。
+>
+> 注意时序：`install.yml` 一建好 Release 就会 dispatch `mirrorchyan_release`，而 APK 往往晚几十秒才挂上，
+> 所以「一次性检查」必定落空——这也是早期版本 Android 一直没上架 Mirror 酱的原因。
 
 **临时不发 Android 版**：仓库 → Settings → Secrets and variables → Actions → **Variables** →
 新建 `ENABLE_ANDROID`，值填 `false`。此时 `android.yml` 的 job 与 Mirror 酱的 Android 上传 job
@@ -258,8 +263,34 @@ CI 里对应四个 secrets：`KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIA
 | 桌面（win/macos/linux × arch） | `Maa_MHXY_MG` | `mirrorchyan_release.yml` 的矩阵 job |
 | Android APK | `Maa_MHXY_MG`（同一 rid） | 同文件的 `mirrorchyan_release_android` job |
 
-`filename` 分别限定为 `Maa_MHXY_MG-<os>-<arch>-*` 与 `Maa_MHXY_MG-android-universal-*`，互不干扰。
-该 action 的 `os` / `arch` 是自由文本（无枚举校验），若控制台对 Android 流要求别的取值，按提示改即可。
+`filename` 分别限定为 `Maa_MHXY_MG-<os>-<arch>-*` 与 `Maa_MHXY_MG-android-arm64-v8a-*`，互不干扰。
+
+**CI 只构建 arm64-v8a**（真机），所以 Release 资产与 Mirror 酱上架的 Android 包都只有这一个架构。
+需要 x86 模拟器包或双 ABI 通用包时，用本地脚本 `build-local.ps1 -Target emulator|universal` 自行打，
+它们不会上传到 Release / Mirror 酱。
+
+**os / arch 必须与 APK 内的查询参数一致**（见 `MaaFwApp/app/.../update/MirrorChyanUpdate.kt` 与 `AndroidAbi`）：
+
+| 上传 job 里的值 | 应用端查询 | 说明 |
+| --- | --- | --- |
+| `os: android` | `os=android`（固定） | 不能写 win/mac/linux，否则应用永远查不到 |
+| `arch: arm64` | 单架构 arm64 包会带 `arch=arm64`（`AndroidAbi.ARM64.mirrorArch`） | 若是 universal 包则应用端**不带** arch，那时这里必须留空 |
+
+通道按版本名自动判定：含 `beta` → beta，含 `rc` → beta，含 `alpha` → alpha，其余 → stable。
+所以 `v3.1.7-beta.6` 只出现在 **beta** 通道，查 stable 看不到它属于正常。
+
+> ⚠️ **GitHub 的 "latest release" 会排除 prerelease**：`gh release view`（不带 tag）拿到的是
+> 最近的正式版（例如 v3.1.6），而 `v3.1.7-beta.x` 属于 prerelease。所以工作流里找「最新 Release」
+> 一律用 `gh release list --jq '[.[]|select(.isDraft==false)][0].tagName'`，并把该 tag 显式传给
+> `MirrorChyan/uploading-action` 的 `tag` 输入——否则会一直盯着旧版本、永远等不到新 APK。
+
+自查命令（把 `beta` 换成实际的通道）：
+
+```bash
+curl "https://mirrorchyan.com/api/resources/Maa_MHXY_MG/latest?os=android&channel=beta&current_version=0.0.0"
+# 有 android 记录 -> code: 0 并返回 version_name；没有 -> HTTP 404
+```
+
 将来若确实要给 APK 单独一条流，再在 `profile.yaml` 里加 `update.mirrorchyanRid` 覆写。
 
 ## 十一、装机与运行
