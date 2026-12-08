@@ -3,8 +3,72 @@
         {
             "name": "停止游戏",
             "entry": "stop",
-            "description": "停止游戏,受资源类型控制"
+            "description": "停止游戏,受资源类型控制",
+            "option": [
+                "停止包名"
+            ]
         }
     ],
-    "option": {}
+    "option": {
+        "停止包名": {
+            "type": "select",
+            "cases": [
+                {
+                    "name": "com.netease.my",
+                    "pipeline_override": {
+                        "停止游戏": {
+                            "package": "com.netease.my"
+                        }
+                    }
+                },
+                {
+                    "name": "com.netease.my.uc",
+                    "pipeline_override": {
+                        "停止游戏": {
+                            "package": "com.netease.my.uc"
+                        }
+                    }
+                },
+                {
+                    "name": "com.netease.myq",
+                    "pipeline_override": {
+                        "停止游戏": {
+                            "package": "com.netease.myq"
+                        }
+                    }
+                },
+                {
+                    "name": "com.netease.my.vivo",
+                    "pipeline_override": {
+                        "停止游戏": {
+                            "package": "com.netease.my.vivo"
+                        }
+                    }
+                },
+                {
+                    "name": "手动输入包名",
+                    "pipeline_override": {
+                        "停止游戏": {}
+                    },
+                    "option": [
+                        "手动停止包名"
+                    ]
+                }
+            ]
+        },
+        "手动停止包名": {
+            "type": "input",
+            "inputs": [
+                {
+                    "name": "包名",
+                    "pipeline_type": "string"
+                }
+            ],
+            "pipeline_override": {
+                "停止游戏": {
+                    "package": "{包名}"
+                }
+            }
+        }
+    }
 }
