@@ -5,10 +5,15 @@
 
 ```
 Android/
-├── MaaFwApp/      # 上游壳工程（子模块）
-├── profile.yaml   # 打包配方：装哪些资源、应用包名、agent 怎么拉起
-└── agent-dist/    # 构建产物（gitignore），agent 运行时
+├── MaaFwApp/          # 上游壳工程（子模块）
+├── profile.yaml       # 打包配方：装哪些资源、应用包名、agent 怎么拉起
+├── build-local.ps1    # 本机一键出包脚本（-Target phone|emulator|universal）
+├── 本地打包指南.md     # 本机出包的分架构操作手册（真机 / 模拟器两种后缀）
+└── agent-dist/        # 构建产物（gitignore），agent 运行时
 ```
+
+> 只想在本机打一个自测 APK：直接看 [本地打包指南](本地打包指南.md)。
+> 本文讲的是接入原理、配方字段与 CI 发布流程。
 
 ## 一、前置环境
 

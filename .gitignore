@@ -462,6 +462,7 @@ structure.txt
 
 # Android 出包中间产物（build_agent_bundle.py 输出，CI 现场生成）
 Android/agent-dist
+Android/本地打包指南.md
 
 # 签名材料绝不进仓库（CI 用 KEYSTORE_BASE64 传入）
 *.jks
