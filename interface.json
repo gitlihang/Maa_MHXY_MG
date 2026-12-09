@@ -30,6 +30,7 @@
     "resource": [
         {
             "name": "官方混服",
+            "description": "推荐使用",
             "path": [
                 "./resource/base"
             ],
@@ -109,7 +110,6 @@
         "tasks/preset/all.json",
         "tasks/preset/Captain.json",
         "tasks/preset/other.json",
-        "tasks/preset/TeamMember.json",
-        "tasks/start_android.json"
+        "tasks/preset/TeamMember.json"
     ]
 }
