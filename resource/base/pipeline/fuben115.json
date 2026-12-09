@@ -134,6 +134,7 @@
             324,
             356
         ],
+        "pre_wait_freezes": 500,
         "action": "Click",
         "post_delay": 200,
         "next": [
@@ -286,6 +287,7 @@
             324,
             356
         ],
+        "pre_wait_freezes": 500,
         "action": "Click",
         "post_delay": 200,
         "next": [
@@ -510,6 +512,7 @@
             324,
             356
         ],
+        "pre_wait_freezes": 500,
         "action": "Click",
         "next": [
             "115百晓仙子-侠士副本-50侠士(第二次进入)"
@@ -667,6 +670,7 @@
             324,
             356
         ],
+        "pre_wait_freezes": 500,
         "action": "Click",
         "next": [
             "115进入50级普通副本-1"
@@ -807,6 +811,7 @@
             324,
             356
         ],
+        "pre_wait_freezes": 500,
         "action": "Click",
         "next": [
             "115进入50级普通副本-2"
@@ -947,6 +952,7 @@
             324,
             356
         ],
+        "pre_wait_freezes": 500,
         "action": "Click",
         "next": [
             "115进入50级普通副本-3"

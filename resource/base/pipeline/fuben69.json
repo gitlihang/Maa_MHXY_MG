@@ -245,6 +245,7 @@
             324,
             356
         ],
+        "pre_wait_freezes": 500,
         "action": "Click",
         "post_delay": 500,
         "next": [
@@ -582,6 +583,7 @@
             324,
             356
         ],
+        "pre_wait_freezes": 500,
         "action": "Click",
         "next": [
             "进入50级普通副本-1"
@@ -722,6 +724,7 @@
             324,
             356
         ],
+        "pre_wait_freezes": 500,
         "action": "Click",
         "next": [
             "进入50级普通副本-2"
