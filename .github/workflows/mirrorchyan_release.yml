@@ -22,8 +22,13 @@ on:
 
 jobs:
   # 桌面 MFAA 版（当前 Mirror 上对外提供的桌面包）
+  #
+  # 注意：故意用 ubuntu-latest 而不是 macos-latest。
+  # 这里只用到 gh CLI 和 uploading-action，跟宿主系统无关；而 macOS 托管 runner 容量紧张，
+  # 曾出现过 "The job was not acquired by Runner of type hosted even after multiple attempts"
+  # （排队 15 分钟后被判拿不到 runner → 该平台包根本没上传）。
   mirrorchyan_release:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
@@ -96,7 +101,8 @@ jobs:
   # 拿到官方分配的独立 RID 后，在仓库变量里配置 MIRROR_RID_MXU 即可自动启用本 job。
   mirrorchyan_release_mxu:
     if: vars.MIRROR_RID_MXU != ''
-    runs-on: macos-latest
+    # 同 MFAA：不需要 macOS，用 ubuntu 避开 macOS runner 排队/容量问题
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:

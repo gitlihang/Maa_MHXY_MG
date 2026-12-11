@@ -7,7 +7,10 @@ on:
 
 jobs:
   mirrorchyan:
-    runs-on: macos-latest
+    # 原为 macos-latest：macOS 托管 runner 容量紧张时 job 会排队到
+    # "The job was not acquired by Runner of type hosted" 直接失败（更新日志就同步不上去）。
+    # release-note-action 不依赖宿主系统，ubuntu 足够。
+    runs-on: ubuntu-latest
 
     steps:
       - id: uploading
