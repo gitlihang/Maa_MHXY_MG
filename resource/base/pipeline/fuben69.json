@@ -457,10 +457,13 @@
             318,
             64
         ],
-        "pre_delay": 1000,
-        "action": "ClickKey",
-        "key": [
-            4
+        "pre_delay": 500,
+        "action": "Click",
+        "target": [
+            807,
+            119,
+            39,
+            37
         ],
         "post_delay": 1000
     },
