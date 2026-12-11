@@ -6,6 +6,13 @@
 #     Value: false  -> 本次不发 Android 版（不出 APK、不传 Mirror 酱）
 #            未设置或 true -> 正常构建并发布
 #
+# 注意：Android 的出包开关【故意】用仓库变量，而不是像 install.yml 那样写在 env 里。
+#   GitHub Actions 的 job 级 if 不支持 env 上下文（只认 github/needs/vars/inputs），
+#   而这里关掉时需要整条可复用工作流调用都不启动，只能用 vars。
+#   它与 install.yml 顶部的桌面出包开关（BUILD_WINDOWS_X64 / BUILD_WINDOWS_ARM64 /
+#   BUILD_LINUX_X64 / BUILD_LINUX_ARM64 / BUILD_MACOS_X64 / BUILD_MACOS_ARM64 /
+#   BUILD_MFAA / BUILD_MXU）完全独立、互不影响：桌面可以关而 Android 照发，反之亦然。
+#
 # 触发语义：
 #   - 推送到 main/master（且改了资源 / agent / Android 相关文件）→ debug APK
 #   - 打 v* 标签 → 签名 release APK（GitHub Actions 的 paths 过滤不作用于标签推送）

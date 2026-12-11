@@ -28,6 +28,20 @@ env:
   MFAA_VERSION: "v2.16.6"
   MXU_VERSION: "v2.12.0"
 
+  # ===== 出包开关：改这里即可决定本次出哪些包，不用动下面的构建逻辑 =====
+  # 取值只认字符串 "true" / "false"（false、0、no、off 一律视为关闭）
+  # 平台 + 架构开关：每个平台的 x64 / arm64 独立开关，关掉后该架构的构建 job 不启动
+  BUILD_WINDOWS_X64: "true"    # Windows x86_64
+  BUILD_WINDOWS_ARM64: "true"  # Windows aarch64
+  BUILD_LINUX_X64: "true"      # Linux x86_64
+  BUILD_LINUX_ARM64: "true"    # Linux aarch64
+  BUILD_MACOS_X64: "false"      # macOS x86_64（Intel）
+  BUILD_MACOS_ARM64: "true"    # macOS aarch64（Apple Silicon）
+  # 变体开关：MFAA 版产出 install/（老版本，同时是 Mirror 酱发布的版本）
+  #           MXU  版产出 install-mxu/（新版本，只发 GitHub Release）
+  BUILD_MFAA: "true"
+  BUILD_MXU: "true"
+
 permissions:
   contents: write
   actions: write
@@ -73,20 +87,125 @@ jobs:
           echo tag=$tag | tee -a $GITHUB_OUTPUT
           echo is_release=$is_release | tee -a $GITHUB_OUTPUT
           echo is_prerelease=$is_prerelease | tee -a $GITHUB_OUTPUT
+
+      - name: Parse build switches
+        id: switches
+        shell: bash
+        # GitHub 的 job 级 if 不支持 env 上下文（只认 github/needs/vars/inputs），
+        # 所以开关必须在这里解析成 job outputs，下游用 needs.meta.outputs.* 判断。
+        # 这里直接读工作流级 env（已注入为环境变量），避免与表达式里再写一份导致双真源。
+        run: |
+          norm() {
+            case "${1,,}" in
+              true|1|yes|on|y) echo true ;;
+              *) echo false ;;
+            esac
+          }
+
+          # 平台 + 架构：每个平台的 x64 / arm64 各自开关
+          wx64=$(norm "${BUILD_WINDOWS_X64:-true}")
+          warm=$(norm "${BUILD_WINDOWS_ARM64:-true}")
+          lx64=$(norm "${BUILD_LINUX_X64:-true}")
+          larm=$(norm "${BUILD_LINUX_ARM64:-true}")
+          mx64=$(norm "${BUILD_MACOS_X64:-true}")
+          marm=$(norm "${BUILD_MACOS_ARM64:-true}")
+          mfa=$(norm "${BUILD_MFAA:-true}")
+          mxu=$(norm "${BUILD_MXU:-true}")
+
+          # 平台是否至少有一个架构开启（决定平台 job 起不起）
+          w=false
+          if [ "$wx64" = true ] || [ "$warm" = true ]; then w=true; fi
+          l=false
+          if [ "$lx64" = true ] || [ "$larm" = true ]; then l=true; fi
+          m=false
+          if [ "$mx64" = true ] || [ "$marm" = true ]; then m=true; fi
+
+          any_platform=false
+          if [ "$w" = true ] || [ "$l" = true ] || [ "$m" = true ]; then
+            any_platform=true
+          fi
+
+          any=false
+          if [ "$any_platform" = true ]; then
+            if [ "$mfa" = true ] || [ "$mxu" = true ]; then any=true; fi
+          fi
+
+          # 用开启的架构拼出各平台的 matrix（job 里 fromJSON 展开，关掉的架构直接不出现）
+          win_items=""
+          if [ "$wx64" = true ]; then
+            win_items="{\"arch\":\"x86_64\",\"runner\":\"windows-latest\"}"
+          fi
+          if [ "$warm" = true ]; then
+            win_items="${win_items}${win_items:+,}{\"arch\":\"aarch64\",\"runner\":\"windows-11-arm\"}"
+          fi
+
+          lin_items=""
+          if [ "$lx64" = true ]; then
+            lin_items="{\"arch\":\"x86_64\"}"
+          fi
+          if [ "$larm" = true ]; then
+            lin_items="${lin_items}${lin_items:+,}{\"arch\":\"aarch64\"}"
+          fi
+
+          mac_items=""
+          if [ "$mx64" = true ]; then
+            mac_items="{\"arch\":\"x86_64\",\"runner\":\"macos-15-intel\"}"
+          fi
+          if [ "$marm" = true ]; then
+            mac_items="${mac_items}${mac_items:+,}{\"arch\":\"aarch64\",\"runner\":\"macos-latest\"}"
+          fi
+
+          # 空数组兜底：平台 job 的 if 已保证不会执行，这里只是避免空 matrix 触发校验错误
+          if [ -z "$win_items" ]; then win_items='{"arch":"x86_64","runner":"windows-latest"}'; fi
+          if [ -z "$lin_items" ]; then lin_items='{"arch":"x86_64"}'; fi
+          if [ -z "$mac_items" ]; then mac_items='{"arch":"x86_64","runner":"macos-15-intel"}'; fi
+
+          {
+            echo "build_windows=$w"
+            echo "build_linux=$l"
+            echo "build_macos=$m"
+            echo "build_mfaa=$mfa"
+            echo "build_mxu=$mxu"
+            echo "any_desktop_variant=$any"
+            echo "matrix_windows=[$win_items]"
+            echo "matrix_linux=[$lin_items]"
+            echo "matrix_macos=[$mac_items]"
+          } | tee -a "$GITHUB_OUTPUT"
+
+          echo "出包开关汇总：MFAA=$mfa MXU=$mxu"
+          echo "  windows: x64=$wx64 arm64=$warm"
+          echo "  linux:   x64=$lx64 arm64=$larm"
+          echo "  macos:   x64=$mx64 arm64=$marm"
+
+          if [ "$any" != "true" ]; then
+            if [ "${{ steps.set_tag.outputs.is_release }}" = "true" ]; then
+              echo "::warning::本次不会产出任何桌面包（BUILD_MFAA/BUILD_MXU 全关，或所有平台架构开关全关），Release 里只有 Android APK（如果 Android 出包也开着）"
+            else
+              echo "::notice::本次跳过全部桌面构建（变体开关或平台架构开关全关）"
+            fi
+          fi
     outputs:
       tag: ${{ steps.set_tag.outputs.tag }}
       is_release: ${{ steps.set_tag.outputs.is_release }}
       is_prerelease: ${{ steps.set_tag.outputs.is_prerelease }}
+      build_windows: ${{ steps.switches.outputs.build_windows }}
+      build_linux: ${{ steps.switches.outputs.build_linux }}
+      build_macos: ${{ steps.switches.outputs.build_macos }}
+      build_mfaa: ${{ steps.switches.outputs.build_mfaa }}
+      build_mxu: ${{ steps.switches.outputs.build_mxu }}
+      any_desktop_variant: ${{ steps.switches.outputs.any_desktop_variant }}
+      matrix_windows: ${{ steps.switches.outputs.matrix_windows }}
+      matrix_linux: ${{ steps.switches.outputs.matrix_linux }}
+      matrix_macos: ${{ steps.switches.outputs.matrix_macos }}
 
   windows:
     needs: meta
+    # 平台开关 + 变体开关：平台关掉或两个变体都关时不启动（job 级 if 不能用 env，只能读 meta outputs）
+    if: needs.meta.outputs.build_windows == 'true' && needs.meta.outputs.any_desktop_variant == 'true'
     strategy:
       matrix:
-        include:
-          - arch: x86_64
-            runner: windows-latest
-          - arch: aarch64
-            runner: windows-11-arm
+        # 架构由 meta job 按 BUILD_WINDOWS_X64 / BUILD_WINDOWS_ARM64 过滤后下发
+        include: ${{ fromJSON(needs.meta.outputs.matrix_windows) }}
       fail-fast: false
     runs-on: ${{ matrix.runner }}
 
@@ -116,6 +235,7 @@ jobs:
 
       - name: Download MFAAvalonia
         id: download_mfa
+        if: env.BUILD_MFAA == 'true'
         uses: robinraju/release-downloader@v1
         with:
           repository: MaaXYZ/MFAAvalonia
@@ -125,6 +245,7 @@ jobs:
           extract: true
 
       - name: Clean up MFAAvalonia archive on Windows
+        if: env.BUILD_MFAA == 'true'
         shell: bash
         run: |
           ARCHIVE_FILE_PATH="${{ fromJson(steps.download_mfa.outputs.downloaded_files)[0] }}"
@@ -133,6 +254,7 @@ jobs:
 
       - name: Download MXU
         id: download_mxu
+        if: env.BUILD_MXU == 'true'
         uses: robinraju/release-downloader@v1
         with:
           repository: MistEO/MXU
@@ -142,6 +264,7 @@ jobs:
           extract: true
 
       - name: Clean up MXU archive on Windows
+        if: env.BUILD_MXU == 'true'
         shell: bash
         run: |
           ARCHIVE_FILE_PATH="${{ fromJson(steps.download_mxu.outputs.downloaded_files)[0] }}"
@@ -165,15 +288,20 @@ jobs:
           # 下载 rcedit
           curl -L https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe -o rcedit.exe
 
-          # 修改 exe 图标
-          ./rcedit.exe "MFA/MFAAvalonia.exe" --set-icon "Maa_MHXY_MG.ico"
-
-          echo "MFAAvalonia icon modified successfully"
+          # 修改 MFA 图标（BUILD_MFAA=false 时 MFA 目录不存在，必须判空否则整步失败）
+          if [ -f "MFA/MFAAvalonia.exe" ]; then
+            ./rcedit.exe "MFA/MFAAvalonia.exe" --set-icon "Maa_MHXY_MG.ico"
+            echo "MFAAvalonia icon modified successfully"
+          else
+            echo "MFA/MFAAvalonia.exe not found, skipping MFAAvalonia icon."
+          fi
 
           # 修改 MXU 图标
           if [ -f "MXU/mxu.exe" ]; then
             ./rcedit.exe "MXU/mxu.exe" --set-icon "Maa_MHXY_MG.ico"
             echo "MXU icon modified successfully"
+          else
+            echo "MXU/mxu.exe not found, skipping MXU icon."
           fi
 
       - name: Setup Embed Python on Windows
@@ -207,6 +335,7 @@ jobs:
           cp -rpvn tools/registry/. install/
 
       - name: Create MXU version
+        if: env.BUILD_MXU == 'true'
         shell: bash
         run: |
           ./install/python/python.exe ./tools/install_mxu.py ${{ needs.meta.outputs.tag }}
@@ -217,6 +346,7 @@ jobs:
           fi
 
       - name: Copy MFA files to main version
+        if: env.BUILD_MFAA == 'true'
         shell: bash
         run: |
           if [ -d "MFA" ]; then
@@ -233,6 +363,7 @@ jobs:
           fi
 
       - name: Copy MXU files to MXU version
+        if: env.BUILD_MXU == 'true'
         shell: bash
         run: |
           if [ -d "MXU" ]; then
@@ -262,27 +393,31 @@ jobs:
             echo "Copied custom icon to install/logo.ico"
           fi
 
-          # MXU 版本的图标
-          if [ -f "Maa_MHXY_MG.ico" ]; then
+          # MXU 版本的图标（BUILD_MXU=false 时目录不存在，必须先判目录）
+          if [ -d "install-mxu" ] && [ -f "Maa_MHXY_MG.ico" ]; then
             cp Maa_MHXY_MG.ico install-mxu/logo.ico
           fi
 
       - uses: actions/upload-artifact@v4
+        if: env.BUILD_MFAA == 'true'
         with:
           name: Maa_MHXY_MG-win-${{ matrix.arch }}-${{ needs.meta.outputs.tag }}-MFAA
           path: "install"
 
       - uses: actions/upload-artifact@v4
+        if: env.BUILD_MXU == 'true'
         with:
           name: Maa_MHXY_MG-win-${{ matrix.arch }}-${{ needs.meta.outputs.tag }}-MXU
           path: "install-mxu"
 
   linux:
     needs: meta
+    if: needs.meta.outputs.build_linux == 'true' && needs.meta.outputs.any_desktop_variant == 'true'
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        arch: [aarch64, x86_64]
+        # 架构由 meta job 按 BUILD_LINUX_X64 / BUILD_LINUX_ARM64 过滤后下发
+        include: ${{ fromJSON(needs.meta.outputs.matrix_linux) }}
       fail-fast: false
 
     steps:
@@ -311,6 +446,7 @@ jobs:
 
       - name: Download MFAAvalonia for Linux
         id: download_mfa
+        if: env.BUILD_MFAA == 'true'
         uses: robinraju/release-downloader@v1
         with:
           repository: MaaXYZ/MFAAvalonia
@@ -320,6 +456,7 @@ jobs:
           extract: true
 
       - name: Clean up MFAAvalonia archive on Linux
+        if: env.BUILD_MFAA == 'true'
         shell: bash
         run: |
           ARCHIVE_FILE_PATH="${{ fromJson(steps.download_mfa.outputs.downloaded_files)[0] }}"
@@ -327,7 +464,8 @@ jobs:
           echo "Archive cleanup command executed for MFAAvalonia on Linux."
 
       - name: Download MXU for Linux
-        if: matrix.arch == 'x86_64'
+        # MXU 只有 x86_64 构建，且受变体开关控制
+        if: matrix.arch == 'x86_64' && env.BUILD_MXU == 'true'
         id: download_mxu
         uses: robinraju/release-downloader@v1
         with:
@@ -338,7 +476,7 @@ jobs:
           extract: true
 
       - name: Clean up MXU archive on Linux
-        if: matrix.arch == 'x86_64'
+        if: matrix.arch == 'x86_64' && env.BUILD_MXU == 'true'
         shell: bash
         run: |
           ARCHIVE_FILE_PATH="${{ fromJson(steps.download_mxu.outputs.downloaded_files)[0] }}"
@@ -368,7 +506,7 @@ jobs:
           $PYTHON_EXECUTABLE ./tools/install.py ${{ needs.meta.outputs.tag }} $PLATFORM_TAG
 
       - name: Create MXU version
-        if: matrix.arch == 'x86_64'
+        if: matrix.arch == 'x86_64' && env.BUILD_MXU == 'true'
         shell: bash
         run: |
           PYTHON_EXECUTABLE="python"
@@ -381,6 +519,7 @@ jobs:
           fi
 
       - name: Copy MFA files to main version
+        if: env.BUILD_MFAA == 'true'
         shell: bash
         run: |
           if [ -d "MFA" ]; then
@@ -397,7 +536,7 @@ jobs:
           fi
 
       - name: Copy MXU files to MXU version
-        if: matrix.arch == 'x86_64'
+        if: matrix.arch == 'x86_64' && env.BUILD_MXU == 'true'
         shell: bash
         run: |
           if [ -d "MXU" ]; then
@@ -431,25 +570,24 @@ jobs:
           fi
 
       - uses: actions/upload-artifact@v4
+        if: env.BUILD_MFAA == 'true'
         with:
           name: Maa_MHXY_MG-linux-${{ matrix.arch }}-${{ needs.meta.outputs.tag }}-MFAA
           path: "install"
 
       - uses: actions/upload-artifact@v4
-        if: matrix.arch == 'x86_64'
+        if: matrix.arch == 'x86_64' && env.BUILD_MXU == 'true'
         with:
           name: Maa_MHXY_MG-linux-${{ matrix.arch }}-${{ needs.meta.outputs.tag }}-MXU
           path: "install-mxu"
 
   macos:
     needs: meta
+    if: needs.meta.outputs.build_macos == 'true' && needs.meta.outputs.any_desktop_variant == 'true'
     strategy:
       matrix:
-        include:
-          - arch: x86_64
-            runner: macos-15-intel  # Intel-based macOS runner
-          - arch: aarch64
-            runner: macos-latest  # Apple Silicon macOS runner
+        # 架构由 meta job 按 BUILD_MACOS_X64 / BUILD_MACOS_ARM64 过滤后下发
+        include: ${{ fromJSON(needs.meta.outputs.matrix_macos) }}
       fail-fast: false
     runs-on: ${{ matrix.runner }}
     steps:
@@ -478,6 +616,7 @@ jobs:
 
       - name: Download MFAAvalonia for macOS
         id: download_mfa
+        if: env.BUILD_MFAA == 'true'
         uses: robinraju/release-downloader@v1
         with:
           repository: MaaXYZ/MFAAvalonia
@@ -487,6 +626,7 @@ jobs:
           extract: true
 
       - name: Clean up MFAAvalonia archive on macOS
+        if: env.BUILD_MFAA == 'true'
         shell: bash
         run: |
           ARCHIVE_FILE_PATH="${{ fromJson(steps.download_mfa.outputs.downloaded_files)[0] }}"
@@ -495,6 +635,7 @@ jobs:
 
       - name: Download MXU for macOS
         id: download_mxu
+        if: env.BUILD_MXU == 'true'
         uses: robinraju/release-downloader@v1
         with:
           repository: MistEO/MXU
@@ -504,6 +645,7 @@ jobs:
           extract: true
 
       - name: Clean up MXU archive on macOS
+        if: env.BUILD_MXU == 'true'
         shell: bash
         run: |
           ARCHIVE_FILE_PATH="${{ fromJson(steps.download_mxu.outputs.downloaded_files)[0] }}"
@@ -545,6 +687,7 @@ jobs:
           $PYTHON_EXECUTABLE ./tools/install.py ${{ needs.meta.outputs.tag }} $PLATFORM_TAG
 
       - name: Create MXU version
+        if: env.BUILD_MXU == 'true'
         shell: bash
         run: |
           PYTHON_EXECUTABLE="./install/python/bin/python3"
@@ -555,6 +698,7 @@ jobs:
           fi
 
       - name: Copy MFA files to main version
+        if: env.BUILD_MFAA == 'true'
         shell: bash
         run: |
           if [ -d "MFA" ]; then
@@ -571,6 +715,7 @@ jobs:
           fi
 
       - name: Copy MXU files to MXU version
+        if: env.BUILD_MXU == 'true'
         shell: bash
         run: |
           if [ -d "MXU" ]; then
@@ -598,17 +743,19 @@ jobs:
             echo "Copied custom icon to install/logo.ico"
           fi
 
-          # MXU 版本的图标
-          if [ -f "Maa_MHXY_MG.ico" ]; then
+          # MXU 版本的图标（BUILD_MXU=false 时目录不存在，必须先判目录）
+          if [ -d "install-mxu" ] && [ -f "Maa_MHXY_MG.ico" ]; then
             cp Maa_MHXY_MG.ico install-mxu/logo.ico
           fi
 
       - uses: actions/upload-artifact@v4
+        if: env.BUILD_MFAA == 'true'
         with:
           name: Maa_MHXY_MG-macos-${{ matrix.arch }}-${{ needs.meta.outputs.tag }}-MFAA
           path: "install"
 
       - uses: actions/upload-artifact@v4
+        if: env.BUILD_MXU == 'true'
         with:
           name: Maa_MHXY_MG-macos-${{ matrix.arch }}-${{ needs.meta.outputs.tag }}-MXU
           path: "install-mxu"
@@ -640,16 +787,30 @@ jobs:
           GITHUB_REPO: ${{ github.repository }}
 
   release:
-    if: ${{ needs.meta.outputs.is_release == 'true' }}
+    # 平台 job 被开关跳过时，needs 里会带上 skipped；默认语义会把本 job 也 skip，
+    # 所以这里用 !cancelled() 显式接管判断，并要求各依赖是 success 或 skipped（真失败则不发布）。
+    if: >-
+      !cancelled() && needs.meta.outputs.is_release == 'true' &&
+      needs.changelog.result == 'success' &&
+      contains(fromJSON('["success","skipped"]'), needs.windows.result) &&
+      contains(fromJSON('["success","skipped"]'), needs.linux.result) &&
+      contains(fromJSON('["success","skipped"]'), needs.macos.result)
     needs: [meta, windows, linux, macos, changelog]
     runs-on: ubuntu-latest
     steps:
+      # 两个变体都关时一个 artifact 都没有，download-artifact 会直接失败，因此按开关跳过
       - uses: actions/download-artifact@v4
+        if: needs.meta.outputs.any_desktop_variant == 'true'
         with:
           path: assets
 
       - name: Process and package artifacts
+        if: needs.meta.outputs.any_desktop_variant == 'true'
         run: |
+          if [ ! -d "assets" ] || [ -z "$(ls -A assets 2>/dev/null)" ]; then
+            echo "::warning::assets 目录为空，没有桌面包可打包（检查 BUILD_* 开关）"
+            exit 0
+          fi
           cd assets
           for f in *; do
             if [[ $f == *"win"* ]]; then
@@ -691,6 +852,11 @@ jobs:
             fi
           done
 
+      - name: Warn when no desktop package is produced
+        if: needs.meta.outputs.any_desktop_variant != 'true'
+        run: |
+          echo "::warning::BUILD_MFAA 与 BUILD_MXU 都是 false，本次 Release 不含任何桌面包"
+
       - uses: softprops/action-gh-release@v2.2.2
         with:
           files: assets/*
@@ -698,6 +864,8 @@ jobs:
           body: ${{ needs.changelog.outputs.release_body }}
           draft: false
           prerelease: ${{ needs.meta.outputs.is_prerelease == 'true' }}
+          # 两个变体都关时 assets/* 匹配不到文件，这里显式允许（否则 action 会报错）
+          fail_on_unmatched_files: false
 
       - name: Trigger MirrorChyanUploading
         shell: bash

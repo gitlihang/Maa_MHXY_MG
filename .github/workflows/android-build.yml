@@ -1,6 +1,10 @@
 # Android APK 构建（可复用工作流），由 android.yml 通过 workflow_call 调用
 #
 # 出包开关写在调用方 android.yml 里（仓库变量 ENABLE_ANDROID），本文件不重复判断。
+#   - 用仓库变量而不是 env：job 级 if 不支持 env 上下文，且需要整条 workflow_call 都不启动。
+#   - 与 install.yml 顶部的桌面出包开关（BUILD_WINDOWS_X64 / BUILD_WINDOWS_ARM64 /
+#     BUILD_LINUX_X64 / BUILD_LINUX_ARM64 / BUILD_MACOS_X64 / BUILD_MACOS_ARM64 /
+#     BUILD_MFAA / BUILD_MXU）相互独立：Android 只受 ENABLE_ANDROID 控制。
 #
 # MaaFw 版本只有一个真源：仓库根的 requirements.txt（`MaaFw==x.y.z`），桌面与手机共用同一份控制。
 # CI 从这里推导两个必须成对的 tag，并校验两边 release 都真实存在：

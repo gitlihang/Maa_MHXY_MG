@@ -1,9 +1,27 @@
+# Mirror 酱上传
+#
+# 关键约束（官方文档 FAQ / Integration）：
+#   1. 同一个 RID 下靠 os + arch 区分包，同一个 os+arch 组合只能对应一个包；
+#      不同 GUI（MFAAvalonia / MXU / MaaFwApp）官方要求各自独立 RID。
+#   2. uploading-action 的 filename 支持通配符，但匹配到多个文件时只取【第一个】，
+#      所以每个上传步骤都必须只能命中一个文件（平台 + 架构 + 变体后缀三重限定）。
+#      历史上 filename 写 "Maa_MHXY_MG-<os>-<arch>-*" 会同时命中 -MFAA 与 -MXU，
+#      结果 MXU 从未被上传，用户从 Mirror 更新后拿到的永远是 MFAA 版。
+#   3. 本项目的 interface.json 只有一个 mirrorchyan_rid（MFAA 与 MXU 共用），
+#      因此同一 RID 暂时只能服务 MFAA；MXU 只发 GitHub Release，等官方分配独立 RID 后
+#      在仓库变量里填 MIRROR_RID_MXU 即可启用（无需改代码）。
+#   4. os / arch 取值必须与客户端实际请求一致：本项目客户端发的是 win / macos / linux
+#      与 aarch64 / x86_64（Android 固定 android / arm64）。不要按文档示例改成
+#      windows / darwin / amd64 / arm64，否则客户端会 404。
+#
+# RID 取值优先级：仓库变量 > 默认值 Maa_MHXY_MG
 name: mirrorchyan_release
 
 on:
   workflow_dispatch:
 
 jobs:
+  # 桌面 MFAA 版（当前 Mirror 上对外提供的桌面包）
   mirrorchyan_release:
     runs-on: macos-latest
     strategy:
@@ -15,22 +33,133 @@ jobs:
           - os: win
             arch: aarch64
     steps:
+      # Release 由 install.yml 的 release job 创建，调用本工作流时资产一般已就绪；
+      # 仍然轮询等待，避免顺序竞争导致误判「没有产物」。
+      - name: Check MFAA asset exists on latest release
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OS_NAME: ${{ matrix.os }}
+          ARCH_NAME: ${{ matrix.arch }}
+        run: |
+          set -uo pipefail
+          tag=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 20 \
+                  --json tagName,isDraft \
+                  --jq '[.[] | select(.isDraft == false)][0].tagName' 2>/dev/null || true)
+          if [ -z "${tag:-}" ] || [ "$tag" = "null" ]; then
+            echo "::warning::仓库里没有可用的 Release，跳过 Mirror 酱上传（$OS_NAME/$ARCH_NAME MFAA）"
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "最新（含 prerelease）Release: $tag"
+
+          found=false
+          for i in $(seq 1 20); do
+            assets=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' 2>/dev/null || true)
+            if grep -Eq "^Maa_MHXY_MG-${OS_NAME}-${ARCH_NAME}-.*-MFAA\." <<< "$assets"; then
+              found=true
+              echo "[OK] 第 $i 次检查命中 $OS_NAME/$ARCH_NAME 的 MFAA 包"
+              break
+            fi
+            echo "MFAA 包还没出现（第 $i/20 次，15s 后重试）…"
+            sleep 15
+          done
+
+          echo "found=$found" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [ "$found" != "true" ]; then
+            echo "::warning::$tag 里没有 Maa_MHXY_MG-${OS_NAME}-${ARCH_NAME}-*-MFAA.*，跳过本次上传（可用出包开关 BUILD_MFAA 关闭了 MFAA 版）"
+          fi
+
       - id: uploading
+        if: steps.check.outputs.found == 'true'
         uses: MirrorChyan/uploading-action@v1
         with:
           filetype: latest-release
-          filename: "Maa_MHXY_MG-${{ matrix.os }}-${{ matrix.arch }}-*"
-          mirrorchyan_rid: Maa_MHXY_MG
+          # 后缀限定 -MFAA：确保一个平台 / 架构只命中一个文件（uploading-action 只取第一个匹配）
+          filename: "Maa_MHXY_MG-${{ matrix.os }}-${{ matrix.arch }}-*-MFAA.*"
+          mirrorchyan_rid: ${{ vars.MIRROR_RID_MFAA || 'Maa_MHXY_MG' }}
 
           owner: gitlihang
           repo: Maa_MHXY_MG
           github_token: ${{ secrets.GITHUB_TOKEN }}
           upload_token: ${{ secrets.MirrorChyanUploadToken }}
+          # 显式指定预检到的 Release，避免 action 自己再解析一遍 "latest"（语义可能不一致）
+          tag: ${{ steps.check.outputs.tag }}
+          # 必须与客户端请求值一致，勿改成 windows / x86_64 之外的写法
+          os: ${{ matrix.os }}
+          arch: ${{ matrix.arch }}
+
+  # 桌面 MXU 版：默认整条跳过
+  # 原因：MXU 与 MFAA 共用 interface.json 里的同一个 mirrorchyan_rid，
+  # 同一 RID + 同一 os/arch 只能对应一个包，硬传会覆盖掉 MFAA 的包（用户更新后 GUI 被换掉）。
+  # 拿到官方分配的独立 RID 后，在仓库变量里配置 MIRROR_RID_MXU 即可自动启用本 job。
+  mirrorchyan_release_mxu:
+    if: vars.MIRROR_RID_MXU != ''
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [win, macos, linux]
+        arch: [aarch64, x86_64]
+        exclude:
+          - os: win
+            arch: aarch64
+    steps:
+      - name: Check MXU asset exists on latest release
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OS_NAME: ${{ matrix.os }}
+          ARCH_NAME: ${{ matrix.arch }}
+        run: |
+          set -uo pipefail
+          tag=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 20 \
+                  --json tagName,isDraft \
+                  --jq '[.[] | select(.isDraft == false)][0].tagName' 2>/dev/null || true)
+          if [ -z "${tag:-}" ] || [ "$tag" = "null" ]; then
+            echo "::warning::仓库里没有可用的 Release，跳过 Mirror 酱上传（$OS_NAME/$ARCH_NAME MXU）"
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "最新（含 prerelease）Release: $tag"
+
+          found=false
+          for i in $(seq 1 20); do
+            assets=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' 2>/dev/null || true)
+            if grep -Eq "^Maa_MHXY_MG-${OS_NAME}-${ARCH_NAME}-.*-MXU\." <<< "$assets"; then
+              found=true
+              echo "[OK] 第 $i 次检查命中 $OS_NAME/$ARCH_NAME 的 MXU 包"
+              break
+            fi
+            echo "MXU 包还没出现（第 $i/20 次，15s 后重试）…"
+            sleep 15
+          done
+
+          echo "found=$found" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [ "$found" != "true" ]; then
+            echo "::warning::$tag 里没有 Maa_MHXY_MG-${OS_NAME}-${ARCH_NAME}-*-MXU.*，跳过本次上传（可用出包开关 BUILD_MXU 关闭了 MXU 版）"
+          fi
+
+      - id: uploading_mxu
+        if: steps.check.outputs.found == 'true'
+        uses: MirrorChyan/uploading-action@v1
+        with:
+          filetype: latest-release
+          filename: "Maa_MHXY_MG-${{ matrix.os }}-${{ matrix.arch }}-*-MXU.*"
+          mirrorchyan_rid: ${{ vars.MIRROR_RID_MXU }}
+
+          owner: gitlihang
+          repo: Maa_MHXY_MG
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          upload_token: ${{ secrets.MirrorChyanUploadToken }}
+          tag: ${{ steps.check.outputs.tag }}
           os: ${{ matrix.os }}
           arch: ${{ matrix.arch }}
 
   # Android（MaaFwApp 打的 APK）：与桌面共用同一个 mirrorchyan_rid（Maa_MHXY_MG），
-  # 靠 os / arch 区分资产，不需要另建项目。filename 只匹配 APK，不会把桌面包卷进来。
+  # 靠 os / arch 区分资产（os=android、arch=arm64），与桌面包不会互相覆盖。
   # 出包开关与 android.yml 共用仓库变量 ENABLE_ANDROID（false 时整条 Android 流跳过）。
   mirrorchyan_release_android:
     if: vars.ENABLE_ANDROID != 'false'
@@ -83,7 +212,7 @@ jobs:
         with:
           filetype: latest-release
           filename: "Maa_MHXY_MG-android-arm64-v8a-*"
-          mirrorchyan_rid: Maa_MHXY_MG
+          mirrorchyan_rid: ${{ vars.MIRROR_RID_ANDROID || 'Maa_MHXY_MG' }}
           # 显式指定刚才确认过的那个 Release，避免 action 自己再解析一遍 "latest"（语义可能不一致）
           tag: ${{ steps.apk.outputs.tag }}
 
