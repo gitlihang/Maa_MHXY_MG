@@ -105,23 +105,40 @@
         ]
     },
     "click_map_yunleyou": {
-        "recognition": "OCR",
-        "expected": [
-            "云乐游",
-            "云乐"
-        ],
-        "roi": [
-            500,
-            382,
-            89,
-            37
+        "recognition": "Or",
+        "any_of": [
+            {
+                "recognition": "OCR",
+                "expected": [
+                    "云乐游",
+                    "云乐"
+                ],
+                "roi": [
+                    500,
+                    382,
+                    89,
+                    37
+                ]
+            },
+            {
+                "recognition": "TemplateMatch",
+                "template": [
+                    "mijing/donghaiwan_tab_xiaoditu.png"
+                ],
+                "roi": [
+                    300,
+                    52,
+                    696,
+                    574
+                ]
+            }
         ],
         "action": "Click",
-        "target_offset": [
-            8,
-            4,
-            -10,
-            -4
+        "target": [
+            526,
+            392,
+            42,
+            13
         ],
         "post_delay": 5000,
         "next": [
@@ -187,6 +204,7 @@
             59
         ],
         "action": "Click",
+        "post_delay": 500,
         "next": [
             "秘境降妖-海底秘境-继续挑战",
             "[JumpBack]清理主界面使用-关闭"
