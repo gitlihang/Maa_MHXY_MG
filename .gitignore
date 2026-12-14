@@ -476,3 +476,10 @@ Android/本地打包指南.md
 .codebuddy
 
 install-mxu/
+
+# ===== 二十八星宿（私有功能，禁止提交与推送）=====
+agent/xingxiu/
+resource/base/pipeline/xingxiu.json
+tasks/xingxiu.json
+docs/planImg/
+docs/planVideo/
