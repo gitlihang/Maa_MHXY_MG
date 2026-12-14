@@ -233,9 +233,9 @@
         "template": "jiayuan/weikaiqi.png",
         "roi": [
             277,
-            430,
+            400,
             183,
-            81
+            200
         ],
         "next": [
             "卧室-点击打理",
@@ -247,9 +247,9 @@
         "template": "jiayuan/shiyongjiaju.png",
         "roi": [
             277,
-            430,
+            400,
             183,
-            81
+            200
         ],
         "action": "Click",
         "post_delay": 1000,
@@ -424,9 +424,9 @@
         "template": "jiayuan/weikaiqi.png",
         "roi": [
             465,
-            430,
+            400,
             171,
-            78
+            200
         ],
         "action": "ClickKey",
         "key": [
@@ -441,9 +441,9 @@
         "template": "jiayuan/shiyongjiaju.png",
         "roi": [
             465,
-            430,
+            400,
             171,
-            78
+            200
         ],
         "action": "Click",
         "post_delay": 7000,
