@@ -1,0 +1,159 @@
+{
+    "task": [
+        {
+            "name": "古迹寻宝",
+            "entry": "古迹寻宝",
+            "description": "./docs/description/guji_xunbao.md",
+            "option": [
+                "古迹寻宝-补满三星",
+                "古迹寻宝-自动强化",
+                "古迹寻宝-每关次数",
+                "古迹寻宝-领星星奖励"
+            ]
+        }
+    ],
+    "option": {
+        "古迹寻宝-补满三星": {
+            "type": "switch",
+            "label": "通关但没满三星的关也重打",
+            "description": "关掉后只打没通关的关",
+            "default_case": "Yes",
+            "cases": [
+                {
+                    "name": "Yes",
+                    "pipeline_override": {
+                        "古迹寻宝": {
+                            "attach": {
+                                "full_star": true
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "No",
+                    "pipeline_override": {
+                        "古迹寻宝": {
+                            "attach": {
+                                "full_star": false
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        "古迹寻宝-自动强化": {
+            "type": "switch",
+            "label": "自动强化",
+            "description": "用古币强化，先护盾，再气血、力量，然后魔法、经验；游戏里随时可以重置，古币全额返还",
+            "default_case": "Yes",
+            "cases": [
+                {
+                    "name": "Yes",
+                    "pipeline_override": {
+                        "古迹寻宝": {
+                            "attach": {
+                                "strengthen": true
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "No",
+                    "pipeline_override": {
+                        "古迹寻宝": {
+                            "attach": {
+                                "strengthen": false
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        "古迹寻宝-每关次数": {
+            "type": "select",
+            "label": "每关最多打几次",
+            "description": "同一关打这么多次还没过就停下",
+            "default_case": "3次",
+            "cases": [
+                {
+                    "name": "1次",
+                    "pipeline_override": {
+                        "古迹寻宝": {
+                            "attach": {
+                                "tries": 1
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "2次",
+                    "pipeline_override": {
+                        "古迹寻宝": {
+                            "attach": {
+                                "tries": 2
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "3次",
+                    "pipeline_override": {
+                        "古迹寻宝": {
+                            "attach": {
+                                "tries": 3
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "5次",
+                    "pipeline_override": {
+                        "古迹寻宝": {
+                            "attach": {
+                                "tries": 5
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "10次",
+                    "pipeline_override": {
+                        "古迹寻宝": {
+                            "attach": {
+                                "tries": 10
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        "古迹寻宝-领星星奖励": {
+            "type": "switch",
+            "label": "领取星星奖励",
+            "description": "活动首页下方集星奖励，够了就领",
+            "default_case": "Yes",
+            "cases": [
+                {
+                    "name": "Yes",
+                    "pipeline_override": {
+                        "古迹寻宝": {
+                            "attach": {
+                                "claim": true
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "No",
+                    "pipeline_override": {
+                        "古迹寻宝": {
+                            "attach": {
+                                "claim": false
+                            }
+                        }
+                    }
+                }
+            ]
+        }
+    }
+}
