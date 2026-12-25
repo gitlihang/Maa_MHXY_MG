@@ -1,0 +1,18 @@
+{
+    "古迹寻宝": {
+        "action": "Custom",
+        "custom_action": "guji_xunbao",
+        "attach": {
+            "full_star": true,
+            "tries": 3,
+            "strengthen": true,
+            "claim": true
+        },
+        "on_error": []
+    },
+    "古迹寻宝-识字": {
+        "recognition": "OCR",
+        "expected": [],
+        "roi": [0, 0, 0, 0]
+    }
+}
