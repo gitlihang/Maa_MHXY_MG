@@ -36,7 +36,7 @@ env:
   BUILD_LINUX_X64: "true"      # Linux x86_64
   BUILD_LINUX_ARM64: "true"    # Linux aarch64
   BUILD_MACOS_X64: "false"      # macOS x86_64（Intel）
-  BUILD_MACOS_ARM64: "true"    # macOS aarch64（Apple Silicon）
+  BUILD_MACOS_ARM64: "false"    # macOS aarch64（Apple Silicon）
   # 变体开关：MFAA 版产出 install/（老版本，同时是 Mirror 酱发布的版本）
   #           MXU  版产出 install-mxu/（新版本，只发 GitHub Release）
   BUILD_MFAA: "true"
