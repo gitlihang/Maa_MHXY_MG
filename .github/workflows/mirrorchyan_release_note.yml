@@ -2,23 +2,42 @@ name: mirrorchyan_release_note
 
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release 标签，留空取最新版本"
+        required: false
+        type: string
   release:
     types: [edited]
 
 jobs:
   mirrorchyan:
-    # 原为 macos-latest：macOS 托管 runner 容量紧张时 job 会排队到
-    # "The job was not acquired by Runner of type hosted" 直接失败（更新日志就同步不上去）。
-    # release-note-action 不依赖宿主系统，ubuntu 足够。
     runs-on: ubuntu-latest
-
     steps:
-      - id: uploading
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: tools
+      - name: Resolve desktop RIDs
+        id: rid
+        env:
+          MIRROR_RID_MFAA: ${{ vars.MIRROR_RID_MFAA }}
+          MIRROR_RID_MXU: ${{ vars.MIRROR_RID_MXU }}
+        run: python tools/mirrorchyan.py >> "$GITHUB_OUTPUT"
+
+      - name: Sync MFAA release notes
         uses: MirrorChyan/release-note-action@v1
         with:
-          mirrorchyan_rid: Maa_MHXY_MG
+          version_name: ${{ inputs.tag || github.event.release.tag_name }}
+          mirrorchyan_rid: ${{ steps.rid.outputs.mfaa }}
+          upload_token: ${{ secrets.MirrorChyanUploadToken }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
 
-          owner: gitlihang
-          repo: Maa_MHXY_MG
+      - name: Sync MXU release notes
+        if: steps.rid.outputs.mxu != ''
+        uses: MirrorChyan/release-note-action@v1
+        with:
+          version_name: ${{ inputs.tag || github.event.release.tag_name }}
+          mirrorchyan_rid: ${{ steps.rid.outputs.mxu }}
           upload_token: ${{ secrets.MirrorChyanUploadToken }}
           github_token: ${{ secrets.GITHUB_TOKEN }}

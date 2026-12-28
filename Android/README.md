@@ -255,15 +255,16 @@ CI 里对应四个 secrets：`KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIA
 
 ## 十、应用内更新与 Mirror 酱
 
-桌面包和 APK **共用同一个 Mirror 酱项目**（`interface.json` 的 `mirrorchyan_rid: Maa_MHXY_MG`），
+MFAA 桌面包和 APK 默认共用同一个 Mirror 酱项目（`interface.json` 的 `mirrorchyan_rid: Maa_MHXY_MG`），
 配方里不写 `update.mirrorchyanRid`，直接沿用该 rid；两者靠 `os` / `arch` 区分资产。
 
 | 包 | rid | 上传 job |
 | --- | --- | --- |
-| 桌面（win/macos/linux × arch） | `Maa_MHXY_MG` | `mirrorchyan_release.yml` 的矩阵 job |
+| MFAA 桌面版 | `MIRROR_RID_MFAA`，默认 `Maa_MHXY_MG` | `mirrorchyan_release.yml` 的 `desktop` job |
+| MXU 桌面版 | 独立的 `MIRROR_RID_MXU`，留空跳过 | 同文件的 `desktop` job |
 | Android APK | `Maa_MHXY_MG`（同一 rid） | 同文件的 `mirrorchyan_release_android` job |
 
-`filename` 分别限定为 `Maa_MHXY_MG-<os>-<arch>-*` 与 `Maa_MHXY_MG-android-arm64-v8a-*`，互不干扰。
+桌面包按平台、架构、版本和 GUI 精确匹配，APK 匹配 `Maa_MHXY_MG-android-arm64-v8a-*`。
 
 **CI 只构建 arm64-v8a**（真机），所以 Release 资产与 Mirror 酱上架的 Android 包都只有这一个架构。
 需要 x86 模拟器包或双 ABI 通用包时，用本地脚本 `build-local.ps1 -Target emulator|universal` 自行打，
@@ -279,10 +280,7 @@ CI 里对应四个 secrets：`KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIA
 通道按版本名自动判定：含 `beta` → beta，含 `rc` → beta，含 `alpha` → alpha，其余 → stable。
 所以 `v3.1.7-beta.6` 只出现在 **beta** 通道，查 stable 看不到它属于正常。
 
-> ⚠️ **GitHub 的 "latest release" 会排除 prerelease**：`gh release view`（不带 tag）拿到的是
-> 最近的正式版（例如 v3.1.6），而 `v3.1.7-beta.x` 属于 prerelease。所以工作流里找「最新 Release」
-> 一律用 `gh release list --jq '[.[]|select(.isDraft==false)][0].tagName'`，并把该 tag 显式传给
-> `MirrorChyan/uploading-action` 的 `tag` 输入——否则会一直盯着旧版本、永远等不到新 APK。
+> 自动发布传入本次构建的 tag。手动运行时若留空，工作流用 `gh release list` 选最新非草稿版本，包含预发布版。
 
 自查命令（把 `beta` 换成实际的通道）：
 

@@ -81,7 +81,9 @@ footer = """
 
 >  MFAA = 图形界面版 （阿瓦隆）|MXU =  图形界面版 （棉絮）
 
-[已有 Mirror酱 CDK？点击前往高速下载](https://mirrorchyan.com/zh/projects?rid=Maa_MHXY_MG)
+[Mirror 酱高速下载（MFAA 桌面版）](https://mirrorchyan.com/zh/projects?rid=Maa_MHXY_MG)
+
+> 旧版 MXU 用户请取消待安装的更新，手动下载对应系统和架构的 -MXU 包，解压到新目录。旧版内置更新可能把界面换成 MFAA。
 
 """
 
