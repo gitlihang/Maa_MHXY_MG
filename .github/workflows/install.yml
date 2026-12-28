@@ -26,7 +26,7 @@ on:
 env:
   MAA_FRAMEWORK_VERSION: "v5.16.1"
   MFAA_VERSION: "v2.16.6"
-  MXU_VERSION: "v2.12.0"
+  MXU_VERSION: "v2.13.1"
   # 与 Mirror 上传共用配置。MXU 未获独立 RID 时只提供 GitHub 手动下载。
   MIRROR_RID_MFAA: ${{ vars.MIRROR_RID_MFAA }}
   MIRROR_RID_MXU: ${{ vars.MIRROR_RID_MXU }}
