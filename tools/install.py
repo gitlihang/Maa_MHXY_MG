@@ -5,13 +5,13 @@ import sys
 import json
 
 import os
-import sys
 
 
 script_dir = os.path.dirname(os.path.abspath(__file__))
 sys.path.append(script_dir)
 
 from configure import configure_ocr_model
+from mirrorchyan import install_interface
 
 working_dir = Path(__file__).parent.parent
 install_path = working_dir / Path("install")
@@ -71,18 +71,7 @@ def install_resource():
         install_path / "tasks",
         dirs_exist_ok=True,
     )
-    shutil.copy2(
-        working_dir / "interface.json",
-        install_path,
-    )
-
-    with open(install_path / "interface.json", "r", encoding="utf-8") as f:
-        interface = json.load(f)
-
-    interface["version"] = version
-
-    with open(install_path / "interface.json", "w", encoding="utf-8") as f:
-        json.dump(interface, f, ensure_ascii=False, indent=4)
+    install_interface(install_path / "interface.json", version, "MFAA")
 
 
 def install_chores():
