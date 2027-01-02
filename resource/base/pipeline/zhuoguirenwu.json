@@ -808,10 +808,21 @@
         "post_delay": 1500,
         "next": [
             "钟馗-捉鬼任务-循环",
-            "[JumpBack]抓鬼-关闭组队后打开小地图"
+            "[JumpBack]抓鬼-关闭组队后打开小地图",
+            "[JumpBack]打开大地图_69副本"
         ]
     },
     "抓鬼-关闭组队后打开小地图": {
+        "recognition": "OCR",
+        "expected": [
+            "长安城"
+        ],
+        "roi": [
+            108,
+            22,
+            117,
+            31
+        ],
         "pre_delay": 500,
         "action": "ClickKey",
         "key": [
