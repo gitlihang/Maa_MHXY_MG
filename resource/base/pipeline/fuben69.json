@@ -222,10 +222,10 @@
         "pre_wait_freezes": 500,
         "action": "Click",
         "target": [
-            442,
-            371,
-            69,
-            11
+            444,
+            372,
+            63,
+            9
         ],
         "post_delay": 1000,
         "post_wait_freezes": 1000,
@@ -563,10 +563,10 @@
         "pre_wait_freezes": 500,
         "action": "Click",
         "target": [
-            442,
-            371,
-            69,
-            11
+            444,
+            372,
+            63,
+            9
         ],
         "post_delay": 1000,
         "post_wait_freezes": 1000,
@@ -704,10 +704,10 @@
         "pre_wait_freezes": 500,
         "action": "Click",
         "target": [
-            442,
-            371,
-            69,
-            11
+            444,
+            372,
+            63,
+            9
         ],
         "post_delay": 1000,
         "post_wait_freezes": 1000,
